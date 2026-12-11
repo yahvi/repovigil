@@ -49,6 +49,7 @@ class DocumentationResult:
 def check_documentation(
     files: list[FileEntry],
     local_root: Path | None = None,
+    readme_text: str | None = None,
 ) -> DocumentationResult:
     """Check for a root-level README file, verify non-empty status, and inspect key sections locally."""
     root_files = {item.relative.name: item for item in files if item.at_root}
@@ -89,8 +90,10 @@ def check_documentation(
     sections_checked = False
     sections_found: list[str] = []
 
-    if local_root is not None and not is_empty:
-        text = safe_read_text(local_root / readme_entry.relative)
+    if not is_empty:
+        text = readme_text if readme_text is not None else (
+            safe_read_text(local_root / readme_entry.relative) if local_root is not None else None
+        )
         if text is not None:
             sections_checked = True
             for section_name, pattern in _SECTION_PATTERNS.items():

@@ -113,10 +113,12 @@
                 id="target-input"
                 type="text"
                 class="target-input"
-                placeholder="Enter local folder path (e.g., samples/good)"
+                placeholder="Enter local folder path (e.g., samples/good) or click Browse Folder"
                 autocomplete="off"
                 spellcheck="false"
               />
+              <button id="browse-folder-btn" type="button" class="btn-ghost btn-sm" title="Pick a folder from your computer safely (paths &amp; sizes only; works on Render + Vercel)">Browse Folder</button>
+              <input id="folder-picker-input" type="file" webkitdirectory directory multiple class="hidden" />
               <button id="scan-submit" type="submit" class="btn-lime">
                 <span class="btn-label">Run Scan</span>
                 <span class="btn-arrow">→</span>

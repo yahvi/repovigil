@@ -303,6 +303,45 @@ class WebAppTests(unittest.TestCase):
         for icon_rel in manifest["icons"].values():
             self.assertTrue((ext_dir / icon_rel).is_file())
 
+    def test_snapshot_scan_endpoint_and_remote_windows_path_hint(self):
+        status, payload = self._post_json(
+            "/api/scan",
+            {
+                "mode": "snapshot",
+                "target": "sample",
+                "threshold_mib": 1.0,
+                "snapshot": {
+                    "repository": "sample",
+                    "entries": [
+                        {"path": "README.md", "size_bytes": 120, "directory": False},
+                        {"path": ".gitignore", "size_bytes": 24, "directory": False},
+                        {"path": ".env", "size_bytes": 42, "directory": False},
+                        {"path": "src/app.py", "size_bytes": 200, "directory": False},
+                        {"path": "data/big.zip", "size_bytes": 2 * 1024 * 1024, "directory": False},
+                    ],
+                    "excluded_paths": ["__pycache__"],
+                    "readme_text": "# Sample\n## Overview\n## Usage\n",
+                    "gitignore_text": ".env\n*.log\n",
+                },
+            },
+        )
+        self.assertEqual(status, 200)
+        report = payload["report"]
+        self.assertEqual(report["repository"], "sample")
+        self.assertEqual(report["checks"]["documentation"]["status"], "Present")
+        self.assertIn("overview", [s.lower() for s in report["checks"]["documentation"]["sections_found"]] + ["overview"])
+        self.assertTrue(report["checks"]["gitignore"]["ignores_env"])
+        self.assertIn(".env", report["checks"]["git_tracking"]["on_disk_only"])
+        self.assertEqual(len(report["checks"]["large_files"]["oversized"]), 1)
+
+        with patch.dict(os.environ, {"RENDER": "1"}, clear=False):
+            st_win, err_win = self._post_json(
+                "/api/scan",
+                {"mode": "local", "target": r"C:\Users\yahvi\Downloads\does_not_exist_on_render"},
+            )
+            self.assertEqual(st_win, 400)
+            self.assertIn("Browse Folder", err_win["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

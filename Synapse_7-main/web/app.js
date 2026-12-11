@@ -17,6 +17,8 @@ const state = {
   assistantUploadedFilename: "",
   assistantRepoContext: null,
   apiBase: "",
+  folderSnapshot: null,
+  folderSnapshotLabel: "",
 };
 
 function normalizeApiBase(raw) {
@@ -59,6 +61,8 @@ const els = {
   form: document.getElementById("scan-form"),
   modeButtons: document.querySelectorAll(".mode-btn"),
   targetInput: document.getElementById("target-input"),
+  browseFolderBtn: document.getElementById("browse-folder-btn"),
+  folderPickerInput: document.getElementById("folder-picker-input"),
   thresholdInput: document.getElementById("threshold-input"),
   tokenRow: document.getElementById("token-row"),
   tokenInput: document.getElementById("token-input"),
@@ -309,17 +313,21 @@ function setMode(mode) {
   });
 
   if (mode === "github") {
+    state.folderSnapshot = null;
+    state.folderSnapshotLabel = "";
     els.targetInput.placeholder = "Enter GitHub URL (e.g., https://github.com/AiNexus-Club/Synapse_7)";
     if (!els.targetInput.value.includes("github.com")) {
       els.targetInput.value = "https://github.com/AiNexus-Club/Synapse_7";
     }
     els.tokenRow.classList.remove("hidden");
+    if (els.browseFolderBtn) els.browseFolderBtn.classList.add("hidden");
   } else {
-    els.targetInput.placeholder = "Enter local folder path (e.g., samples/good)";
+    els.targetInput.placeholder = "Enter local folder path or click Browse Folder";
     if (els.targetInput.value.includes("github.com")) {
       els.targetInput.value = "";
     }
     els.tokenRow.classList.add("hidden");
+    if (els.browseFolderBtn) els.browseFolderBtn.classList.remove("hidden");
   }
 }
 
@@ -337,6 +345,8 @@ async function loadSamples() {
       btn.className = "chip-btn";
       btn.textContent = sample.label;
       btn.addEventListener("click", () => {
+        state.folderSnapshot = null;
+        state.folderSnapshotLabel = "";
         setMode("local");
         els.targetInput.value = sample.path;
       });
@@ -1065,20 +1075,34 @@ async function runScan(targetTab = "errors", explicitTarget = null, explicitMode
   const threshold = Number(els.thresholdInput.value || 1.0);
   const token = els.tokenInput.value.trim();
 
+  const useSnapshot =
+    state.mode !== "github" &&
+    state.folderSnapshot &&
+    target === state.folderSnapshotLabel;
+
   els.scanSubmit.disabled = true;
   els.scanSubmit.querySelector(".btn-label").textContent = "Scanning...";
   setPipelineRunning(true, null);
 
   try {
+    const requestPayload = useSnapshot
+      ? {
+          mode: "snapshot",
+          target: state.folderSnapshot.repository,
+          threshold_mib: threshold,
+          snapshot: state.folderSnapshot,
+        }
+      : {
+          mode: state.mode,
+          target,
+          threshold_mib: threshold,
+          token: state.mode === "github" && token ? token : undefined,
+        };
+
     const resp = await fetch(apiUrl("/api/scan"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: state.mode,
-        target,
-        threshold_mib: threshold,
-        token: state.mode === "github" && token ? token : undefined,
-      }),
+      body: JSON.stringify(requestPayload),
     });
     const payload = await resp.json();
     if (!resp.ok) {
@@ -1677,6 +1701,125 @@ if (els.navStartCta) {
 
 if (els.runDemoCompareBtn) {
   els.runDemoCompareBtn.addEventListener("click", runDemoComparison);
+}
+
+const SNAPSHOT_EXCLUDED_DIRS = new Set([
+  ".git",
+  ".hg",
+  ".svn",
+  "__pycache__",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".tox",
+  ".nox",
+  ".venv",
+  "venv",
+  "env",
+  "node_modules",
+  "dist",
+  "build",
+  "target",
+  ".idea",
+  ".vscode",
+]);
+
+const SNAPSHOT_README_NAMES = new Set([
+  "readme.md",
+  "readme",
+  "readme.rst",
+  "readme.txt",
+  "readme.adoc",
+  "readme.markdown",
+]);
+
+async function buildSnapshotFromFileList(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return null;
+
+  const firstParts = (files[0].webkitRelativePath || files[0].name).split("/").filter(Boolean);
+  const repoName = firstParts.length > 1 ? firstParts[0] : "selected-folder";
+  const entries = [];
+  const excludedSet = new Set();
+  let readmeText = null;
+  let gitignoreText = null;
+
+  for (const file of files) {
+    if (entries.length >= 15000) break;
+    const rawRel = (file.webkitRelativePath || file.name).replace(/\\/g, "/");
+    const parts = rawRel.split("/").filter(Boolean);
+    const relParts = parts.length > 1 && parts[0] === repoName ? parts.slice(1) : parts;
+    if (!relParts.length) continue;
+
+    const exIdx = relParts.slice(0, -1).findIndex((p) => SNAPSHOT_EXCLUDED_DIRS.has(p.toLowerCase()));
+    if (exIdx !== -1) {
+      excludedSet.add(relParts.slice(0, exIdx + 1).join("/"));
+      continue;
+    }
+
+    const relPath = relParts.join("/");
+    entries.push({
+      path: relPath,
+      size_bytes: Number(file.size || 0),
+      directory: false,
+    });
+
+    // Safely inspect only root README and root .gitignore text (never .env* or arbitrary files)
+    if (relParts.length === 1 && file.size <= 64 * 1024) {
+      const lowerName = relParts[0].toLowerCase();
+      if (readmeText === null && SNAPSHOT_README_NAMES.has(lowerName)) {
+        try {
+          readmeText = await file.text();
+        } catch {
+          readmeText = null;
+        }
+      } else if (gitignoreText === null && lowerName === ".gitignore") {
+        try {
+          gitignoreText = await file.text();
+        } catch {
+          gitignoreText = null;
+        }
+      }
+    }
+  }
+
+  return {
+    repository: repoName,
+    entries,
+    excluded_paths: Array.from(excludedSet),
+    readme_text: readmeText,
+    gitignore_text: gitignoreText,
+    truncated: files.length > 15000,
+  };
+}
+
+if (els.browseFolderBtn && els.folderPickerInput) {
+  els.browseFolderBtn.addEventListener("click", () => {
+    els.folderPickerInput.value = "";
+    els.folderPickerInput.click();
+  });
+
+  els.folderPickerInput.addEventListener("change", async () => {
+    clearError();
+    const files = els.folderPickerInput.files;
+    if (!files || !files.length) return;
+    setMode("local");
+    const snapshot = await buildSnapshotFromFileList(files);
+    if (!snapshot) return;
+    state.folderSnapshot = snapshot;
+    state.folderSnapshotLabel = `Browser Folder: ${snapshot.repository} (${snapshot.entries.length} files)`;
+    els.targetInput.value = state.folderSnapshotLabel;
+    await runScan("errors");
+  });
+}
+
+if (els.targetInput) {
+  els.targetInput.addEventListener("input", () => {
+    if (state.folderSnapshot && els.targetInput.value !== state.folderSnapshotLabel) {
+      state.folderSnapshot = null;
+      state.folderSnapshotLabel = "";
+    }
+  });
 }
 
 if (els.themeToggleBtn) {

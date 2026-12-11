@@ -26,13 +26,13 @@ from ai_assistant import (
     SlidingWindowRateLimiter,
 )
 from reports import build_report_dict, to_csv, to_html, to_json, to_text
-from scanner import scan_github_repository, scan_local_repository
+from scanner import scan_github_repository, scan_local_repository, scan_snapshot_repository
 from utils import GitHubApiError, ValidationError, validate_threshold_mib
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 WEB_DIR = PROJECT_ROOT / "web"
-MAX_REQUEST_BYTES = 256 * 1024
+MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 _FAVICON_SVG = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
@@ -418,6 +418,21 @@ class RepoHealthHandler(BaseHTTPRequestHandler):
                     token=token_str,
                     progress_callback=record_step,
                 )
+            elif mode == "snapshot":
+                snapshot = payload.get("snapshot")
+                if not isinstance(snapshot, dict):
+                    raise ValidationError("Provide a valid folder snapshot object.")
+                result = scan_snapshot_repository(
+                    repository_name=str(snapshot.get("repository") or raw_target or "selected-folder"),
+                    raw_entries=snapshot.get("entries") or [],
+                    threshold_mib=threshold,
+                    excluded_paths=snapshot.get("excluded_paths") or (),
+                    readme_text=snapshot.get("readme_text"),
+                    gitignore_text=snapshot.get("gitignore_text"),
+                    truncated=bool(snapshot.get("truncated", False)),
+                    truncation_reason=snapshot.get("truncation_reason"),
+                    progress_callback=record_step,
+                )
             elif mode == "local":
                 resolved_target = _resolve_local_target(raw_target)
                 result = scan_local_repository(
@@ -428,11 +443,23 @@ class RepoHealthHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json(
                     HTTPStatus.BAD_REQUEST,
-                    {"error": f"Unsupported scan mode '{mode}'. Use 'local' or 'github'."},
+                    {"error": f"Unsupported scan mode '{mode}'. Use 'local', 'github', or 'snapshot'."},
                 )
                 return
         except ValidationError as exc:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            err_msg = str(exc)
+            if (
+                mode == "local"
+                and err_msg.startswith("Folder not found:")
+                and (os.environ.get("RENDER") or os.name != "nt")
+                and (len(raw_target) >= 3 and raw_target[1:3] in {":\\", ":/"} or raw_target.startswith("/Users/"))
+            ):
+                err_msg = (
+                    f"{err_msg}. Note: The cloud Render backend cannot directly read paths on your personal computer. "
+                    "Click 'Browse Folder' next to the input box to select that local folder safely from your browser "
+                    "(only paths, sizes, README/.gitignore headers are inspected — never .env contents)."
+                )
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": err_msg})
             return
         except GitHubApiError as exc:
             self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})

@@ -74,6 +74,23 @@ def _run_git(program: Path, root: Path, args: list[str]) -> subprocess.Completed
         return None
 
 
+def check_git_tracking_snapshot(
+    sensitive_on_disk: tuple[Path, ...],
+) -> GitTrackingResult:
+    """Report .env paths found in a browser-selected folder snapshot (Git index not available remotely)."""
+    present = tuple(sorted(set(sensitive_on_disk), key=path_order))
+    return GitTrackingResult(
+        available=False,
+        git_state_checked="Browser folder snapshot (disk paths only; Git index unavailable)",
+        note="Folder uploaded as metadata snapshot from browser. Showing .env paths found on disk.",
+        tracked_env_paths=(),
+        head_env_paths=(),
+        tracked_and_on_disk=(),
+        committed_only=(),
+        on_disk_only=present,
+    )
+
+
 def check_git_tracking_local(
     root: Path,
     sensitive_on_disk: tuple[Path, ...],

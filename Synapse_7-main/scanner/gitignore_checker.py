@@ -68,6 +68,7 @@ def _parse_gitignore_patterns(text: str) -> tuple[tuple[str, ...], bool]:
 def check_gitignore(
     files: list[FileEntry],
     local_root: Path | None = None,
+    gitignore_text: str | None = None,
 ) -> GitignoreResult:
     """Check for a root-level .gitignore file and inspect common ignore patterns when local."""
     root_gitignore = next(
@@ -102,8 +103,10 @@ def check_gitignore(
     detected_patterns: tuple[str, ...] = ()
     ignores_env: bool | None = None
 
-    if local_root is not None and not is_empty:
-        text = safe_read_text(local_root / root_gitignore.relative)
+    if not is_empty:
+        text = gitignore_text if gitignore_text is not None else (
+            safe_read_text(local_root / root_gitignore.relative) if local_root is not None else None
+        )
         if text is not None:
             patterns_checked = True
             detected_patterns, ignores_env = _parse_gitignore_patterns(text)
