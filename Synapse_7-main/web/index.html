@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RepoHealth — 3D First-Pass Repository Auditor</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syncopate:wght@700&family=Unbounded:wght@700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Real-time WebGL 3D Volumetric Plum / Rose / Blush-Pink Aurora Field -->
+  <div class="aurora-backdrop" aria-hidden="true">
+    <canvas id="aurora-3d-canvas"></canvas>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="?tab=scanner" class="brand" data-tab-target="scanner">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <rect x="2" y="2" width="5" height="5" rx="1.2" fill="#160914" />
+            <rect x="9" y="2" width="5" height="5" rx="1.2" fill="#160914" opacity="0.65" />
+            <rect x="2" y="9" width="5" height="5" rx="1.2" fill="#160914" opacity="0.65" />
+            <rect x="9" y="9" width="5" height="5" rx="1.2" fill="#160914" />
+          </svg>
+        </span>
+        <span class="brand-name">RepoHealth</span>
+        <span class="brand-tag">PS-07</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary tabs">
+        <a href="?tab=scanner" class="nav-link active" data-tab-target="scanner">Scanner</a>
+        <a href="?tab=errors" class="nav-link" data-tab-target="errors">Error Detection</a>
+        <a href="?tab=security" class="nav-link" data-tab-target="security">Security Risk</a>
+        <a href="?tab=fixes" class="nav-link" data-tab-target="fixes">Fix &amp; Cleanup</a>
+        <a href="?tab=xray" class="nav-link" data-tab-target="xray">Repo X-Ray</a>
+        <a href="?tab=demo" class="nav-link" data-tab-target="demo">Demo &amp; Future</a>
+        <a href="?tab=about" class="nav-link" data-tab-target="about">About</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="theme-toggle-btn" type="button" class="btn-ghost btn-sm theme-toggle-btn" title="Switch color theme">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span id="theme-toggle-label">Rose</span>
+        </button>
+        <a href="?tab=account" id="nav-account-btn" class="btn-ghost btn-sm nav-link-account" data-tab-target="account">
+          Login / Sign Up
+        </a>
+        <button id="nav-start-cta" type="button" class="btn-lime btn-sm">Start Scan</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- TAB 1: SCANNER HERO & 3D PIPELINE -->
+    <section id="view-scanner" class="view-panel active">
+      <div id="scanner" class="hero container">
+        <div class="hero-left">
+          <div class="opticore-lockup">
+            <div class="opticore-eyebrow">FIRST-PASS AUDITOR</div>
+            <h1 class="opticore-title">REPOHEALTH</h1>
+          </div>
+
+          <p class="hero-subtitle">
+            Inspect a local project folder or public GitHub repository for documentation, licences,
+            ignore rules, oversized assets, unnecessary bloat, and Git-tracked <code>.env</code> paths—without
+            executing code or reading secret contents.
+          </p>
+
+          <form id="scan-form" class="scan-console glass-card">
+            <div class="console-top">
+              <div class="mode-switch" role="tablist" aria-label="Scan source">
+                <button type="button" class="mode-btn active" data-mode="local" role="tab" aria-selected="true">
+                  Local Folder
+                </button>
+                <button type="button" class="mode-btn" data-mode="github" role="tab" aria-selected="false">
+                  GitHub URL
+                </button>
+              </div>
+
+              <label class="threshold-field">
+                <span>Threshold</span>
+                <input id="threshold-input" type="number" min="0.05" max="1024" step="0.25" value="1.0" />
+                <span class="unit">MiB</span>
+              </label>
+            </div>
+
+            <div class="input-row">
+              <input
+                id="target-input"
+                type="text"
+                class="target-input"
+                placeholder="Enter local folder path (e.g., samples/good)"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="scan-submit" type="submit" class="btn-lime">
+                <span class="btn-label">Run Scan</span>
+                <span class="btn-arrow">→</span>
+              </button>
+            </div>
+
+            <div id="token-row" class="token-row hidden">
+              <input
+                id="token-input"
+                type="password"
+                class="token-input"
+                placeholder="Optional GitHub token (for rate limits or private repos; never stored)"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="presets-row">
+              <span class="presets-label">Quick presets:</span>
+              <div id="sample-chips" class="sample-chips"></div>
+            </div>
+
+            <div id="scan-error-banner" class="error-banner hidden" role="alert"></div>
+          </form>
+        </div>
+
+        <div class="hero-right" aria-label="3D scanning pipeline architecture">
+          <div id="pipeline-stage" class="pipeline-stage">
+            <svg class="pipeline-wires" viewBox="0 0 540 460" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <filter id="wireGlow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="2.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <path class="wire-bg" d="M 185 88 L 245 88 L 245 148 L 315 148" />
+              <path class="wire-flow" filter="url(#wireGlow)" d="M 185 88 L 245 88 L 245 148 L 315 148" />
+              <circle class="wire-dot" cx="185" cy="88" r="3.2" />
+              <circle class="wire-dot" cx="315" cy="148" r="3.2" />
+
+              <path class="wire-bg" d="M 315 178 L 255 178 L 255 268 L 195 268" />
+              <path class="wire-flow delay-1" filter="url(#wireGlow)" d="M 315 178 L 255 178 L 255 268 L 195 268" />
+              <circle class="wire-dot" cx="315" cy="178" r="3.2" />
+              <circle class="wire-dot" cx="195" cy="268" r="3.2" />
+
+              <path class="wire-bg" d="M 195 296 L 265 296 L 265 382 L 325 382" />
+              <path class="wire-flow delay-2" filter="url(#wireGlow)" d="M 195 296 L 265 296 L 265 382 L 325 382" />
+              <circle class="wire-dot" cx="195" cy="296" r="3.2" />
+              <circle class="wire-dot" cx="325" cy="382" r="3.2" />
+            </svg>
+
+            <div class="pipe-node node-1 depth-a" data-pipe-step="input">
+              <div class="node-head">
+                <span class="node-index">01 · INPUT</span>
+                <span class="node-badge" id="pipe-status-input">READY</span>
+              </div>
+              <div class="node-title">Input Validation</div>
+              <div class="node-desc">Local path or GitHub REST tree</div>
+              <div class="node-telemetry" id="pipe-time-input">Awaiting target</div>
+            </div>
+
+            <div class="pipe-node node-2 depth-b" data-pipe-step="scanner">
+              <div class="node-head">
+                <span class="node-index">02 · MODULES</span>
+                <span class="node-badge" id="pipe-status-scanner">ERROR CHECKS</span>
+              </div>
+              <div class="node-title">Error &amp; Structure Scan</div>
+              <div class="node-desc">README · Licence · Ignore · Size · Tests</div>
+              <div class="node-telemetry" id="pipe-time-scanner">Metadata only</div>
+            </div>
+
+            <div class="pipe-node node-3 depth-c" data-pipe-step="git">
+              <div class="node-head">
+                <span class="node-index">03 · SECURITY</span>
+                <span class="node-badge" id="pipe-status-git">SAFE PATHS</span>
+              </div>
+              <div class="node-title">Security Risk Detector</div>
+              <div class="node-desc"><code>git ls-files</code> + .env tracking</div>
+              <div class="node-telemetry" id="pipe-time-git">Zero .env reads</div>
+            </div>
+
+            <div class="pipe-node node-4 depth-d" data-pipe-step="report">
+              <div class="node-head">
+                <span class="node-index">04 · CLEANUP</span>
+                <span class="node-badge" id="pipe-status-report">FIX GUIDE</span>
+              </div>
+              <div class="node-title">Fix &amp; File Cleanup</div>
+              <div class="node-desc">Remediation + JSON Report</div>
+              <div class="node-telemetry" id="pipe-time-report">JSON · CSV · HTML</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ERROR DETECTION (Telemetry, Core Checks, Charts, Prioritized Findings) -->
+    <section id="view-errors" class="view-panel container tab-page">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">ERROR DETECTION &amp; HEALTH TELEMETRY</div>
+          <h2 id="report-repo-title" class="section-title">Repository Error Detection</h2>
+          <p id="report-meta-line" class="section-meta"></p>
+        </div>
+
+        <div class="export-bar">
+          <button type="button" class="btn-ghost btn-sm" data-tab-jump="scanner">← New Scan</button>
+          <button type="button" class="btn-ghost btn-sm" data-open-report="html">Open Report Tab ↗</button>
+          <button type="button" class="btn-lime btn-sm" data-export="json">Download JSON</button>
+          <button type="button" class="btn-ghost btn-sm" data-export="csv">CSV</button>
+          <button type="button" class="btn-ghost btn-sm" data-export="html">HTML</button>
+          <button type="button" class="btn-ghost btn-sm" data-export="text">Text</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <article class="glass-card kpi-card tilt-3d">
+          <span class="kpi-index">01 · FILES SCANNED</span>
+          <div id="kpi-files" class="kpi-value">0</div>
+          <span id="kpi-bytes" class="kpi-sub">0 B regular data</span>
+          <svg class="kpi-spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true">
+            <path class="spark-stroke-mid" d="M0,24 C25,20 40,8 68,14 C92,19 105,6 120,4" fill="none" stroke-width="1.8" />
+          </svg>
+        </article>
+        <article class="glass-card kpi-card tilt-3d">
+          <span class="kpi-index">02 · TOTAL FINDINGS</span>
+          <div id="kpi-findings" class="kpi-value">0</div>
+          <span class="kpi-sub">Prioritized rules output</span>
+          <svg class="kpi-spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true">
+            <path class="spark-stroke-accent" d="M0,22 C28,22 48,14 75,16 C98,18 108,8 120,7" fill="none" stroke-width="1.8" />
+          </svg>
+        </article>
+        <article class="glass-card kpi-card tilt-3d">
+          <span class="kpi-index">03 · PASSED CHECKS</span>
+          <div id="kpi-passed" class="kpi-value">0/6</div>
+          <span class="kpi-sub">Core readiness baseline</span>
+          <svg class="kpi-spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true">
+            <path class="spark-stroke-bright" d="M0,25 C30,18 55,15 80,9 C100,5 110,4 120,3" fill="none" stroke-width="1.8" />
+          </svg>
+        </article>
+        <article class="glass-card kpi-card kpi-critical tilt-3d">
+          <span class="kpi-index">04 · CRITICAL</span>
+          <div id="kpi-critical" class="kpi-value">0</div>
+          <span class="kpi-sub">Tracked .env exposures</span>
+          <svg class="kpi-spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0,18 C32,20 62,12 88,19 C104,23 112,15 120,14" fill="none" stroke="#fb7185" stroke-width="1.8" />
+          </svg>
+        </article>
+        <article class="glass-card kpi-card kpi-warn tilt-3d">
+          <span class="kpi-index">05 · WARNINGS</span>
+          <div id="kpi-warnings" class="kpi-value">0</div>
+          <span class="kpi-sub">High + Medium priority</span>
+          <svg class="kpi-spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0,20 C24,14 48,22 76,12 C96,6 108,11 120,8" fill="none" stroke="#fb923c" stroke-width="1.8" />
+          </svg>
+        </article>
+      </div>
+
+      <div class="telemetry-split">
+        <article class="glass-card review-note-card">
+          <div class="review-note-head">
+            <div>
+              <span class="section-kicker">AUTOMATIC REVIEW NOTE</span>
+              <h3 id="review-headline"></h3>
+            </div>
+            <button id="copy-review-btn" type="button" class="btn-ghost btn-sm">Copy Review Comment</button>
+          </div>
+          <div class="review-note-body">
+            <div class="review-col">
+              <h4>Observed Strengths</h4>
+              <ul id="review-positives" class="review-list positives"></ul>
+            </div>
+            <div class="review-col">
+              <h4>Attention Items</h4>
+              <ul id="review-attention" class="review-list attention"></ul>
+            </div>
+          </div>
+          <div class="review-next">
+            <strong>Suggested next action:</strong> <span id="review-next-action"></span>
+          </div>
+          <p id="review-disclaimer" class="review-disclaimer"></p>
+        </article>
+
+        <aside class="glass-card core-checks-card">
+          <div class="card-head">
+            <span class="section-kicker">CORE CHECKS</span>
+            <h3>Baseline Matrix</h3>
+          </div>
+          <div id="core-checks-list" class="core-checks-list"></div>
+          <div class="card-footer-actions">
+            <button type="button" class="btn-lime btn-sm" data-tab-jump="security">Security Risk Tab →</button>
+            <button type="button" class="btn-ghost btn-sm" data-tab-jump="fixes">How to Fix →</button>
+          </div>
+        </aside>
+      </div>
+
+      <div class="charts-grid">
+        <article class="glass-card chart-card">
+          <span class="section-kicker">BAR GRAPH</span>
+          <h3>Issues by Category</h3>
+          <div id="findings-category-chart" class="cat-bar-chart"></div>
+        </article>
+
+        <article class="glass-card chart-card">
+          <span class="section-kicker">PIE / DONUT CHART</span>
+          <h3>Severity Distribution</h3>
+          <div id="findings-severity-chart" class="donut-chart-wrap"></div>
+        </article>
+      </div>
+
+      <div class="glass-card findings-card">
+        <div class="findings-header">
+          <div>
+            <span class="section-kicker">DETECTED ERRORS &amp; WARNINGS</span>
+            <h3>Click any finding to inspect evidence &amp; corrective steps</h3>
+          </div>
+          <div id="severity-filters" class="severity-filters"></div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="findings-table">
+            <thead>
+              <tr>
+                <th>Issue</th>
+                <th>Severity</th>
+                <th>Path</th>
+              </tr>
+            </thead>
+            <tbody id="findings-tbody"></tbody>
+          </table>
+        </div>
+
+        <div id="finding-inspector" class="finding-inspector hidden">
+          <div class="inspector-top">
+            <span id="inspector-badge" class="sev-pill"></span>
+            <h4 id="inspector-title"></h4>
+          </div>
+          <div class="inspector-grid">
+            <div>
+              <span class="inspector-label">Affected Location / Path(s)</span>
+              <p id="inspector-paths" class="mono-text"></p>
+            </div>
+            <div>
+              <span class="inspector-label">Explanation (Why It Matters)</span>
+              <p id="inspector-reason"></p>
+            </div>
+            <div>
+              <span class="inspector-label">Evidence</span>
+              <p id="inspector-evidence"></p>
+            </div>
+            <div>
+              <span class="inspector-label">Manual Fix Recommendation</span>
+              <p id="inspector-recommendation" class="rec-highlight"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SECURITY RISK DETECTOR -->
+    <section id="view-security" class="view-panel container tab-page">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">SECURITY RISK DETECTOR</div>
+          <h2 id="security-repo-title" class="section-title">Environment &amp; Git Tracking Risk Audit</h2>
+          <p id="security-meta-line" class="section-meta"></p>
+        </div>
+        <div class="export-bar">
+          <button type="button" class="btn-ghost btn-sm" data-tab-jump="errors">← Error Detection</button>
+          <button type="button" class="btn-lime btn-sm" data-tab-jump="fixes">View Fix Guide →</button>
+        </div>
+      </div>
+
+      <div class="xray-kpi-row">
+        <article class="glass-card kpi-card kpi-critical tilt-3d">
+          <span class="kpi-index">TRACKED / COMMITTED .ENV</span>
+          <div id="sec-tracked-count" class="kpi-value">0</div>
+          <span class="kpi-sub">Critical exposure risk in Git</span>
+        </article>
+        <article class="glass-card kpi-card kpi-warn tilt-3d">
+          <span class="kpi-index">LOCAL UNTRACKED .ENV</span>
+          <div id="sec-local-count" class="kpi-value">0</div>
+          <span class="kpi-sub">On disk only (verify .gitignore)</span>
+        </article>
+        <article class="glass-card kpi-card tilt-3d">
+          <span class="kpi-index">SAFE TEMPLATES</span>
+          <div id="sec-template-count" class="kpi-value">0</div>
+          <span class="kpi-sub">.env.example / .env.sample</span>
+        </article>
+      </div>
+
+      <div id="security-content" class="security-grid"></div>
+    </section>
+
+    <!-- TAB 4: HOW TO FIX & REMOVAL OF UNNECESSARY FILES -->
+    <section id="view-fixes" class="view-panel container tab-page">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">REMEDIATION &amp; REPOSITORY CLEANUP</div>
+          <h2 id="fixes-repo-title" class="section-title">How to Fix Issues &amp; Remove Unnecessary Files</h2>
+          <p id="fixes-meta-line" class="section-meta"></p>
+        </div>
+        <div class="export-bar">
+          <button type="button" class="btn-ghost btn-sm" data-tab-jump="security">← Security Risk</button>
+          <button type="button" class="btn-lime btn-sm" data-tab-jump="demo">Deployment Demo →</button>
+        </div>
+      </div>
+
+      <article class="glass-card about-section">
+        <div class="about-section-head">
+          <div>
+            <span class="section-kicker">PART A · STEP-BY-STEP REMEDIATION</span>
+            <h3>How to Fix Detected Repository Issues</h3>
+          </div>
+          <span class="pill-meta">Manual actions only · Never auto-edits code</span>
+        </div>
+        <div id="fix-steps-container" class="fix-cards-grid"></div>
+      </article>
+
+      <article class="glass-card about-section">
+        <div class="about-section-head">
+          <div>
+            <span class="section-kicker">PART B · UNNECESSARY FILE REMOVAL SUGGESTIONS</span>
+            <h3>Cleanup Candidates Detected in This Scan</h3>
+            <p class="about-copy">
+              Identifies oversized archives/binaries, temporary/backup/log files, OS junk (<code>.DS_Store</code>,
+              <code>Thumbs.db</code>), unintended empty files, and generated/environment folders.
+              <strong>Advisory only:</strong> RepoHealth never deletes files automatically.
+            </p>
+          </div>
+        </div>
+        <div id="cleanup-suggestions-container"></div>
+      </article>
+    </section>
+
+    <!-- TAB 5: REPO X-RAY STRUCTURE VISUALIZATION -->
+    <section id="view-xray" class="view-panel container tab-page">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">REPO X-RAY</div>
+          <h2 id="xray-repo-title" class="section-title">Project Structure &amp; Coverage Map</h2>
+          <p id="xray-meta-line" class="section-meta"></p>
+        </div>
+        <div class="export-bar">
+          <button type="button" class="btn-ghost btn-sm" data-tab-jump="fixes">← Fix &amp; Cleanup</button>
+          <button type="button" class="btn-lime btn-sm" data-tab-jump="demo">Demo &amp; Future →</button>
+        </div>
+      </div>
+
+      <div class="xray-kpi-row">
+        <article class="glass-card kpi-card tilt-3d">
+          <span class="kpi-index">TOTAL FILES</span>
+          <div id="xray-total-files" class="kpi-value">0</div>
+          <span class="kpi-sub">Regular files scanned</span>
+        </article>
+        <article class="glass-card kpi-card tilt-3d">
+          <span class="kpi-index">TOTAL FOLDERS</span>
+          <div id="xray-total-folders" class="kpi-value">0</div>
+          <span class="kpi-sub">Non-excluded directories</span>
+        </article>
+        <article class="glass-card kpi-card tilt-3d">
+          <span class="kpi-index">STRUCTURAL GAPS</span>
+          <div id="xray-gaps-count" class="kpi-value">0</div>
+          <span class="kpi-sub">Missing docs / config / tests</span>
+        </article>
+      </div>
+
+      <div class="xray-grid">
+        <article class="glass-card xray-card">
+          <span class="section-kicker">DISTRIBUTION</span>
+          <h3>File Category Breakdown</h3>
+          <div id="xray-category-bars" class="xray-bars"></div>
+          <div class="xray-gaps-box">
+            <h4>Detected Structural Gaps</h4>
+            <ul id="xray-gaps-list" class="review-list attention"></ul>
+          </div>
+        </article>
+
+        <article class="glass-card xray-card">
+          <div class="xray-tree-head">
+            <div>
+              <span class="section-kicker">INTERACTIVE MAP</span>
+              <h3>Repository Tree</h3>
+            </div>
+            <span class="mono-text">.env shows path only (never contents)</span>
+          </div>
+          <div id="xray-tree-container" class="xray-tree"></div>
+        </article>
+      </div>
+
+      <!-- Coverage, Exclusions & Size Details inside Repo X-Ray -->
+      <section id="deep-dive" class="glass-card deep-dive-card">
+        <div class="tabs-bar" role="tablist" aria-label="Detailed inspection modules">
+          <button type="button" class="tab-btn active" data-tab="sizes">File Sizes &amp; Threshold</button>
+          <button type="button" class="tab-btn" data-tab="docs">Docs, Ignore &amp; Tests</button>
+          <button type="button" class="tab-btn" data-tab="coverage">Coverage &amp; Exclusions</button>
+        </div>
+        <div id="tab-sizes" class="tab-panel active"></div>
+        <div id="tab-docs" class="tab-panel"></div>
+        <div id="tab-coverage" class="tab-panel"></div>
+      </section>
+    </section>
+
+    <!-- TAB 6: POST-DEPLOYMENT DEMO & FUTURE PROBLEMS -->
+    <section id="view-demo" class="view-panel container tab-page">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">DEPLOYMENT DEMO &amp; FUTURE SCOPE</div>
+          <h2 class="section-title">How Your Repository Looks After Deployment Fixes &amp; Future Risks</h2>
+          <p class="section-meta">Live scan comparison of samples/demo_before vs. samples/demo_after + risks that can arise later</p>
+        </div>
+        <div class="export-bar">
+          <button id="run-demo-compare-btn" type="button" class="btn-lime btn-sm">Run Live Deployment Demo Scan</button>
+        </div>
+      </div>
+
+      <article class="glass-card about-section">
+        <span class="section-kicker">PART A · BEFORE vs. AFTER DEPLOYMENT PREVIEW</span>
+        <h3>Live Comparison &amp; Deployed Repository Look</h3>
+        <p class="about-copy">
+          Click <strong>Run Live Deployment Demo Scan</strong> to run real live scans on <code>samples/demo_before</code>
+          (unhealthy pre-submission folder) and <code>samples/demo_after</code> (fixed, deployment-ready structure),
+          compare their metrics and file trees, and load the full website dashboard across all tabs.
+        </p>
+
+        <div id="demo-live-status" class="demo-live-status hidden" aria-live="polite"></div>
+
+        <div id="demo-compare-output" class="demo-compare-grid">
+          <div class="ba-box ba-before">
+            <span class="ba-tag">BEFORE FIXES · samples/demo_before</span>
+            <h4>Pre-Submission State</h4>
+            <p class="mono-text">Missing README, LICENSE, .gitignore; includes .env and 1.17 MiB archive.</p>
+          </div>
+          <div class="ba-box ba-after">
+            <span class="ba-tag">AFTER FIXES · DEPLOYMENT PREVIEW (samples/demo_after)</span>
+            <h4>Post-Fix Deployed Repository Look</h4>
+            <pre class="ba-tree">demo_after/ (github.com/student/project)
+├── README.md        [Overview, Install &amp; Usage]
+├── LICENSE          [MIT Licence]
+├── .gitignore       [Excludes .env, venv/, *.zip]
+├── .env.example     [Safe placeholder variables]
+├── requirements.txt
+├── src/
+│   ├── app.py
+│   └── utils.py
+└── tests/
+    └── test_utils.py</pre>
+          </div>
+        </div>
+      </article>
+
+      <article class="glass-card about-section">
+        <span class="section-kicker">PART B · FUTURE PROBLEMS THAT COULD ARISE</span>
+        <h3>Risks Beyond First-Pass Structural Checks <span class="sev-pill sev-info">PLANNED CHECKS</span></h3>
+        <p class="about-copy">
+          Even when a repository passes all current structural checks, new issues can arise as a project scales or
+          stays deployed. Below are potential future risks and the planned checks (not yet implemented in v1.0):
+        </p>
+
+        <div class="steps-workflow-grid">
+          <div class="step-card">
+            <span class="step-num">RISK 01 · PLANNED</span>
+            <h4>Outdated / Vulnerable Dependencies</h4>
+            <p>Packages in <code>requirements.txt</code> or <code>package.json</code> can develop CVEs after deployment. Planned: lockfile &amp; CVE audit.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">RISK 02 · PLANNED</span>
+            <h4>Hardcoded Secrets in Source Files</h4>
+            <p>API keys pasted directly inside <code>.py</code> or <code>.js</code> files bypass filename-only <code>.env</code> checks. Planned: regex/entropy secret scan.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">RISK 03 · PLANNED</span>
+            <h4>Secrets Remaining in Git Commit History</h4>
+            <p>Running <code>git rm --cached .env</code> stops future tracking, but older commits may still hold the file. Planned: commit-history audit.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">RISK 04 · PLANNED</span>
+            <h4>Missing CI/CD Pre-Merge Gates</h4>
+            <p>Without automated GitHub Actions checks, future contributors can re-introduce large binaries or broken tests. Planned: CI workflow template check.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">RISK 05 · PLANNED</span>
+            <h4>Unpinned Dependencies &amp; Drift</h4>
+            <p>Unpinned libraries can break production builds months later when upstream versions change. Planned: version-pinning lint.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">RISK 06 · PLANNED</span>
+            <h4>Custom Team Policy Rules</h4>
+            <p>Organizations often enforce custom folder naming or size budgets. Planned: configurable YAML/JSON rule profiles.</p>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 7: ABOUT REPO HEALTH CHECKER -->
+    <section id="view-about" class="view-panel container tab-page">
+      <div class="about-hero glass-card">
+        <div class="outline-watermark" aria-hidden="true">ABOUT</div>
+        <div class="section-kicker">ABOUT REPO HEALTH CHECKER</div>
+        <h2 class="about-title">Understand your repository. <span class="text-gradient">Before you deploy.</span></h2>
+        <p class="about-lead">
+          Repo Health Checker automates a fast, rule-based first pass over local folders or public GitHub
+          repositories so developers, teams, and evaluators can spot missing documentation, security path risks,
+          and bloated files before submission.
+        </p>
+        <div class="card-footer-actions">
+          <button type="button" class="btn-lime btn-sm" data-tab-jump="scanner">Open Scanner →</button>
+          <button type="button" class="btn-ghost btn-sm" data-tab-jump="errors">Error Detection →</button>
+          <button type="button" class="btn-ghost btn-sm" data-tab-jump="security">Security Risk →</button>
+          <button type="button" class="btn-ghost btn-sm" data-tab-jump="fixes">Fix &amp; Cleanup →</button>
+          <button type="button" class="btn-ghost btn-sm" data-tab-jump="demo">Deployment Demo →</button>
+        </div>
+      </div>
+
+      <article class="glass-card about-section">
+        <span class="section-kicker">HOW IT WORKS · 6-STEP WORKFLOW</span>
+        <h3>From Scan Input to Clean Deployment</h3>
+        <div class="steps-workflow-grid">
+          <div class="step-card">
+            <span class="step-num">01</span>
+            <h4>Choose Local or GitHub</h4>
+            <p>Provide a local folder path or public GitHub URL and configure your MiB threshold.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">02</span>
+            <h4>Detect Errors &amp; Structure</h4>
+            <p>Inspects README, LICENSE, <code>.gitignore</code>, test files, and file categories in Repo X-Ray.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">03</span>
+            <h4>Audit Security Paths</h4>
+            <p>Checks <code>.env</code> paths against <code>git ls-files</code> and <code>HEAD</code> without ever reading contents.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">04</span>
+            <h4>Review Cleanup Advice</h4>
+            <p>Spots oversized archives, temp logs, OS junk, and build caches for safe manual removal.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">05</span>
+            <h4>Compare Before &amp; After</h4>
+            <p>Preview how fixing issues transforms a messy folder into a deployment-ready repository.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">06</span>
+            <h4>Export &amp; Share Report</h4>
+            <p>Download structured JSON, CSV, HTML, or plain-text review notes for teammates or judges.</p>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 8: LOGIN & SIGN UP (LOCAL BROWSER PROTOTYPE ACCOUNT) -->
+    <section id="view-account" class="view-panel container tab-page account-only-page">
+      <div class="account-center-wrap">
+        <article class="glass-card account-sheer-card">
+          <h2 id="auth-card-title" class="auth-card-title">Sign In to Your Account</h2>
+          <p class="auth-card-sub">Local prototype auth stored in this browser only</p>
+
+          <!-- Channel Switcher: Email vs Phone Number -->
+          <div class="auth-channel-wrap">
+            <div class="mode-switch" role="tablist" aria-label="Sign in method">
+              <button type="button" class="mode-btn auth-channel-btn active" data-auth-channel="email">Email</button>
+              <button type="button" class="mode-btn auth-channel-btn" data-auth-channel="phone">Phone Number</button>
+            </div>
+          </div>
+
+          <form id="auth-form" class="auth-stacked-form">
+            <div id="auth-name-wrap" class="auth-field hidden">
+              <label class="auth-label-caps" for="auth-name">FULL NAME</label>
+              <div class="auth-pill-input">
+                <span class="auth-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                  </svg>
+                </span>
+                <input id="auth-name" type="text" placeholder="Sneha Verma" autocomplete="name" />
+              </div>
+            </div>
+
+            <div id="auth-email-wrap" class="auth-field">
+              <label class="auth-label-caps" for="auth-email">EMAIL ADDRESS</label>
+              <div class="auth-pill-input">
+                <span class="auth-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M22 2L11 13"/>
+                    <path d="M22 2L15 22L11 13L2 9L22 2Z"/>
+                  </svg>
+                </span>
+                <input id="auth-email" type="email" placeholder="reviewer@college.edu" required autocomplete="email" />
+              </div>
+            </div>
+
+            <div id="auth-phone-wrap" class="auth-field hidden">
+              <label class="auth-label-caps" for="auth-phone">PHONE NUMBER</label>
+              <div class="auth-pill-input auth-phone-row">
+                <span class="auth-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/>
+                  </svg>
+                </span>
+                <select id="auth-country-code" class="auth-code-select" aria-label="Country code">
+                  <option value="+91">+91</option>
+                  <option value="+1">+1</option>
+                  <option value="+44">+44</option>
+                  <option value="+61">+61</option>
+                </select>
+                <input id="auth-phone" type="tel" placeholder="9876543210" autocomplete="tel" />
+                <button id="auth-send-otp-btn" type="button" class="auth-otp-btn">Send OTP</button>
+              </div>
+            </div>
+
+            <div id="auth-otp-wrap" class="auth-field hidden">
+              <label class="auth-label-caps" for="auth-otp">VERIFICATION CODE (DEMO OTP)</label>
+              <div class="auth-pill-input">
+                <span class="auth-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="11" width="18" height="11" rx="2"/>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                </span>
+                <input id="auth-otp" type="text" placeholder="Enter 6-digit demo OTP" maxlength="6" inputmode="numeric" />
+              </div>
+            </div>
+
+            <div id="auth-password-wrap" class="auth-field">
+              <label class="auth-label-caps" for="auth-password">PASSWORD</label>
+              <div class="auth-pill-input">
+                <span class="auth-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="11" width="18" height="11" rx="2"/>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                </span>
+                <input id="auth-password" type="password" placeholder="Password" required minlength="6" autocomplete="current-password" />
+                <button type="button" class="auth-eye-btn" data-toggle-pass="auth-password" aria-label="Toggle password visibility">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="auth-confirm-wrap" class="auth-field hidden">
+              <label class="auth-label-caps" for="auth-confirm-password">CONFIRM PASSWORD</label>
+              <div class="auth-pill-input">
+                <span class="auth-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="11" width="18" height="11" rx="2"/>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                </span>
+                <input id="auth-confirm-password" type="password" placeholder="Password" minlength="6" autocomplete="new-password" />
+                <button type="button" class="auth-eye-btn" data-toggle-pass="auth-confirm-password" aria-label="Toggle password visibility">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="auth-role-wrap" class="auth-field hidden">
+              <label class="auth-label-caps" for="auth-role">ROLE</label>
+              <div class="auth-pill-input">
+                <select id="auth-role">
+                  <option value="Student Developer">Student Developer</option>
+                  <option value="Faculty Reviewer">Faculty Reviewer</option>
+                  <option value="Hackathon Judge">Hackathon Judge</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="auth-message" class="auth-message hidden"></div>
+
+            <button id="auth-submit-btn" type="submit" class="btn-lime auth-full-btn">Sign In</button>
+            <button id="auth-logout-btn" type="button" class="btn-ghost btn-sm auth-full-btn hidden">Sign Out</button>
+          </form>
+
+          <div class="auth-divider"><span>or continue with</span></div>
+
+          <div class="auth-social-row">
+            <button id="auth-github-btn" type="button" class="auth-social-btn">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.11.79-.25.79-.56v-2.17c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.07.78 2.15v3.19c0 .31.21.68.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
+              </svg>
+              <span>GitHub</span>
+            </button>
+            <button id="auth-google-btn" type="button" class="auth-social-btn">
+              <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#EA4335" d="M12 10.2v3.9h5.45c-.24 1.25-.95 2.31-2.02 3.02l3.27 2.54c1.91-1.76 3.01-4.35 3.01-7.43 0-.71-.06-1.4-.19-2.03H12z"/>
+                <path fill="#34A853" d="M12 22c2.73 0 5.02-.9 6.69-2.44l-3.27-2.54c-.91.61-2.07.97-3.42.97-2.63 0-4.86-1.78-5.66-4.17H2.96v2.62A10 10 0 0 0 12 22z"/>
+                <path fill="#FBBC05" d="M6.34 13.82A6 6 0 0 1 6.02 12c0-.63.11-1.24.32-1.82V7.56H2.96A10 10 0 0 0 2 12c0 1.61.39 3.13 1.08 4.44l3.26-2.62z"/>
+                <path fill="#4285F4" d="M12 6.01c1.48 0 2.81.51 3.86 1.51l2.9-2.9C17.01 2.99 14.72 2 12 2a10 10 0 0 0-9.04 5.56l3.38 2.62C7.14 7.79 9.37 6.01 12 6.01z"/>
+              </svg>
+              <span>Google</span>
+            </button>
+          </div>
+
+          <div id="auth-provider-prompt" class="auth-provider-prompt hidden">
+            <label id="auth-provider-label" class="auth-label-caps" for="auth-provider-input">GITHUB USERNAME</label>
+            <div class="auth-pill-input">
+              <input id="auth-provider-input" type="text" placeholder="@username" />
+              <button id="auth-provider-confirm" type="button" class="auth-otp-btn">Continue</button>
+            </div>
+          </div>
+
+          <p class="auth-switch-footer">
+            <span id="auth-switch-prompt">Don't have an account?</span>
+            <button id="auth-switch-link" type="button" class="auth-text-link">Sign Up</button>
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script src="/scene3d.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
