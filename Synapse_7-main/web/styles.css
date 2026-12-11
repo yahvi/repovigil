@@ -1001,6 +1001,7 @@ body.account-page-active .topbar {
   font-family: var(--font-mono);
   font-size: 0.78rem;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* Severity Badges */
@@ -1115,10 +1116,12 @@ body.account-page-active .topbar {
 }
 
 .detail-box {
+  min-width: 0;
   padding: 0.95rem 1.05rem;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid rgba(255, 255, 255, 0.07);
+  overflow-wrap: anywhere;
 }
 
 .detail-box h4 {
@@ -1443,10 +1446,13 @@ body.account-page-active .topbar {
 }
 
 .ba-box {
+  min-width: 0;
   padding: 1.05rem;
   border-radius: 12px;
   border: 1px solid var(--border-subtle);
   background: rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .ba-before {
@@ -1472,10 +1478,13 @@ body.account-page-active .topbar {
 
 .ba-tree {
   margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
   font-family: var(--font-mono);
   font-size: 0.78rem;
   color: var(--text-secondary);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .steps-workflow-grid {
@@ -1485,10 +1494,12 @@ body.account-page-active .topbar {
 }
 
 .step-card {
+  min-width: 0;
   padding: 1rem;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
 }
 
 .step-num {
@@ -1741,11 +1752,13 @@ body.account-page-active .topbar {
 
 .fix-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 0.95rem;
 }
 
 .fix-card {
+  min-width: 0;
+  overflow: hidden;
   padding: 1.05rem;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.025);
@@ -1753,6 +1766,7 @@ body.account-page-active .topbar {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  overflow-wrap: anywhere;
 }
 
 .fix-card h4 {
@@ -1764,10 +1778,13 @@ body.account-page-active .topbar {
   margin: 0;
   font-size: 0.84rem;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .copy-cmd-block {
   margin: 0.25rem 0 0;
+  max-width: 100%;
+  overflow-x: auto;
   padding: 0.55rem 0.7rem;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.45);
@@ -1776,6 +1793,8 @@ body.account-page-active .topbar {
   font-size: 0.75rem;
   color: #ffd1c7;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .auth-form {
