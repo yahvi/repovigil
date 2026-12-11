@@ -1,9 +1,11 @@
 import json
+import os
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 from ai_assistant import CodingAssistant, MissingAPIKeyError, SlidingWindowRateLimiter
 from web_app import create_server
@@ -71,6 +73,9 @@ class WebAppTests(unittest.TestCase):
 
         status_js, _, _ = self._get("/app.js")
         self.assertEqual(status_js, 200)
+
+        status_cfg, _, _ = self._get("/config.js")
+        self.assertEqual(status_cfg, 200)
 
         status_3d, _, _ = self._get("/scene3d.js")
         self.assertEqual(status_3d, 200)
@@ -263,6 +268,40 @@ class WebAppTests(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_cors_allows_extension_and_vercel_and_blocks_random_origin(self):
+        with patch.dict(
+            os.environ,
+            {
+                "SYNAPSE_CORS_ORIGIN": "https://synapse-ui.vercel.app",
+                "SYNAPSE_ALLOW_VERCEL_PREVIEWS": "true",
+            },
+            clear=False,
+        ):
+            for origin, expected in (
+                ("chrome-extension://abcdefghijklmnop", "chrome-extension://abcdefghijklmnop"),
+                ("https://preview-123.vercel.app", "https://preview-123.vercel.app"),
+                ("https://evil.example", "https://synapse-ui.vercel.app"),
+            ):
+                req = urllib.request.Request(
+                    f"{self.base_url}/api/health",
+                    headers={"Origin": origin},
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), expected)
+
+    def test_browser_extension_manifest_and_assets_present(self):
+        ext_dir = SAMPLES_DIR.parent / "browser_extension"
+        manifest_path = ext_dir / "manifest.json"
+        self.assertTrue(manifest_path.is_file())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["manifest_version"], 3)
+        popup_path = ext_dir / manifest["action"]["default_popup"]
+        self.assertTrue(popup_path.is_file())
+        self.assertTrue((ext_dir / "popup.js").is_file())
+        self.assertTrue((ext_dir / "popup.css").is_file())
+        for icon_rel in manifest["icons"].values():
+            self.assertTrue((ext_dir / icon_rel).is_file())
 
 
 if __name__ == "__main__":

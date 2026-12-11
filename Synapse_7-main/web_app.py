@@ -69,7 +69,27 @@ class RepoHealthHandler(BaseHTTPRequestHandler):
         pass
 
     def _cors_origin(self) -> str:
-        return os.environ.get("SYNAPSE_CORS_ORIGIN", "http://127.0.0.1:8000")
+        raw_cfg = os.environ.get("SYNAPSE_CORS_ORIGIN", "http://127.0.0.1:8000").strip()
+        allowed_list = [o.strip().rstrip("/") for o in raw_cfg.split(",") if o.strip()]
+        default_origin = allowed_list[0] if allowed_list else "http://127.0.0.1:8000"
+        req_origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        if not req_origin:
+            return default_origin
+        if "*" in allowed_list:
+            return req_origin
+        allow_vercel = os.environ.get("SYNAPSE_ALLOW_VERCEL_PREVIEWS", "").strip().lower() in {"1", "true", "yes"}
+        allowed_exact = {
+            *allowed_list,
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+        }
+        if (
+            req_origin in allowed_exact
+            or req_origin.startswith(("chrome-extension://", "extension://", "moz-extension://"))
+            or (allow_vercel and req_origin.startswith("https://") and req_origin.endswith(".vercel.app"))
+        ):
+            return req_origin
+        return default_origin
 
     def _get_assistant(self) -> CodingAssistant:
         assistant = getattr(self.server, "assistant", None)
@@ -92,16 +112,18 @@ class RepoHealthHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Access-Control-Allow-Origin", self._cors_origin())
+        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.end_headers()
         self.wfile.write(payload)
 
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Origin", self._cors_origin())
+        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -195,7 +217,13 @@ class RepoHealthHandler(BaseHTTPRequestHandler):
             return
 
         if route == "/api/health":
-            self._send_json(HTTPStatus.OK, {"status": "ok"})
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "status": "ok",
+                    "runtime": "render" if os.environ.get("RENDER") else "local",
+                },
+            )
             return
 
         if route == "/api/assistant/capabilities":
@@ -244,7 +272,7 @@ class RepoHealthHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"samples": samples})
             return
 
-        if route in {"/", "/index.html", "/styles.css", "/app.js", "/scene3d.js"}:
+        if route in {"/", "/index.html", "/styles.css", "/config.js", "/app.js", "/scene3d.js"}:
             self._serve_static("index.html" if route == "/" else route)
             return
 
@@ -442,9 +470,16 @@ def create_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPSer
 
 
 def main(argv: list[str] | None = None) -> int:
+    env_port = os.environ.get("PORT", "").strip()
+    try:
+        default_port = int(env_port) if env_port else 8000
+    except ValueError:
+        default_port = 8000
+    default_host = os.environ.get("HOST") or ("0.0.0.0" if env_port or os.environ.get("RENDER") else "127.0.0.1")
+
     parser = argparse.ArgumentParser(description="Run the Repo Health Checker web dashboard.")
-    parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8000, help="Port number (default: 8000)")
+    parser.add_argument("--host", default=default_host, help=f"Bind address (default: {default_host})")
+    parser.add_argument("--port", type=int, default=default_port, help=f"Port number (default: {default_port})")
     parser.add_argument("--open", action="store_true", help="Open the dashboard in the default browser")
     args = parser.parse_args(argv)
 

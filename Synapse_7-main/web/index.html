@@ -45,6 +45,7 @@
       </nav>
 
       <div class="nav-actions">
+        <button id="api-config-btn" type="button" class="btn-ghost btn-sm" title="Configure Render / Local Backend URL">API: Local</button>
         <button id="theme-toggle-btn" type="button" class="btn-ghost btn-sm theme-toggle-btn" title="Switch color theme">
           <span class="theme-swatch" aria-hidden="true"></span>
           <span id="theme-toggle-label">Rose</span>
@@ -56,6 +57,22 @@
       </div>
     </div>
   </header>
+
+  <div id="api-config-drawer" class="api-config-drawer container hidden" role="region" aria-label="Backend API Configuration">
+    <div class="glass-card api-config-card">
+      <div class="api-config-row">
+        <div>
+          <strong>Render / Backend API Endpoint</strong>
+          <p id="api-config-status" class="assistant-helper-text">Connected to same-origin backend.</p>
+        </div>
+        <div class="api-config-inputs">
+          <input id="api-base-input" type="url" class="assistant-mini-input" placeholder="https://synapse-repo-health-api.onrender.com" />
+          <button id="api-save-btn" type="button" class="btn-lime btn-sm">Connect &amp; Save</button>
+          <button id="api-reset-btn" type="button" class="btn-ghost btn-sm">Use Same Origin</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <main>
     <!-- TAB 1: SCANNER HERO & 3D PIPELINE -->
@@ -979,6 +996,7 @@
     </section>
   </main>
 
+  <script src="/config.js"></script>
   <script src="/scene3d.js"></script>
   <script src="/app.js"></script>
 </body>

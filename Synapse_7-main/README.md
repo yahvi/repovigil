@@ -138,6 +138,45 @@ Exit codes for CLI: `0` for completed scan, `1` for read/API problems, and `2` f
 
 ---
 
+## Deploying Backend on Render & Frontend on Vercel
+
+SYNAPSE supports split cloud deployment via [render.yaml](render.yaml) (Python backend) and [vercel.json](vercel.json) (static frontend):
+
+### Step 1: Deploy Backend on Render
+1. Push your repository to GitHub.
+2. In **Render Dashboard -> New + -> Web Service** (or **Blueprints** using `render.yaml`), connect this repository:
+   - **Runtime:** Python 3 (`PYTHON_VERSION=3.12.6`)
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `python web_app.py` (auto-binds `0.0.0.0:$PORT`)
+   - **Health Check Path:** `/api/health`
+3. Set Render environment variables:
+   - `AI_PROVIDER=local` (or `openai` + `OPENAI_API_KEY` + `AI_MODEL=gpt-4o-mini`)
+   - `SYNAPSE_ALLOW_VERCEL_PREVIEWS=true`
+   - `SYNAPSE_CORS_ORIGIN=https://<your-vercel-domain>.vercel.app`
+4. Copy your deployed Render URL (e.g., `https://synapse-repo-health-api.onrender.com`).
+
+### Step 2: Deploy Frontend on Vercel
+1. In **Vercel -> Add New Project**, import this repository (`vercel.json` sets `outputDirectory: "web"` and runs `node scripts/build_vercel.js`).
+2. Add Environment Variable in Vercel:
+   - `BACKEND_API_URL=https://synapse-repo-health-api.onrender.com`
+3. Deploy! You can also change or reconnect the backend URL at any time from the **`API: ...`** button in the dashboard topbar (no redeploy needed).
+
+_Note: When the backend runs on Render's remote container, bundled sample paths (`samples/good`, `samples/demo_before`, etc.), public GitHub URL scanning, and all AI Assistant features work directly; arbitrary paths from your personal hard drive require running `python web_app.py` locally._
+
+---
+
+## Chrome / Edge Browser Extension (`browser_extension/`)
+
+1. Start the backend locally (`python web_app.py`) or deploy it on Render.
+2. Open `chrome://extensions` (Chrome) or `edge://extensions` (Edge) and enable **Developer mode**.
+3. Click **Load unpacked** and select the `browser_extension/` folder.
+4. Click the **SYNAPSE** toolbar icon:
+   - Automatically detects `https://github.com/owner/repo` from your active tab to scan repositories.
+   - Connects to `http://127.0.0.1:8000` by default (click the `⚙` icon inside the popup to point it at your Render URL if desired).
+   - Provides **Repo Scanner**, **AI Assistant (12 modes + page text selection grab)**, and **Quick Debug & API Generator** tabs.
+
+---
+
 ## Running Tests
 
 ```sh

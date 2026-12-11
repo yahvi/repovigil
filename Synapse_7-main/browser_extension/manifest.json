@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "SYNAPSE — Repo Health & AI Assistant",
+  "version": "1.0.0",
+  "description": "Inspect GitHub repositories with PS-07 Repo Health Checker and use the multi-language Full-Stack AI Coding Assistant right from your browser toolbar.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*",
+    "https://*.onrender.com/*"
+  ],
+  "action": {
+    "default_title": "SYNAPSE Repo Health & AI Assistant",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

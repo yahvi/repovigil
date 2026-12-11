@@ -16,7 +16,34 @@ const state = {
   assistantCapabilities: null,
   assistantUploadedFilename: "",
   assistantRepoContext: null,
+  apiBase: "",
 };
+
+function normalizeApiBase(raw) {
+  const cleaned = String(raw || "").trim().replace(/\/+$/, "");
+  if (!cleaned) return "";
+  if (/^https?:\/\/[^/\s]+$/i.test(cleaned)) return cleaned;
+  return "";
+}
+
+function resolveInitialApiBase() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qp = normalizeApiBase(params.get("api"));
+    if (qp) return qp;
+    const stored = normalizeApiBase(localStorage.getItem("synapse_api_base"));
+    if (stored) return stored;
+  } catch {
+    // Ignore storage issues
+  }
+  return normalizeApiBase(typeof window !== "undefined" ? window.SYNAPSE_API_BASE : "");
+}
+
+function apiUrl(path) {
+  const p = String(path || "");
+  if (/^https?:\/\//i.test(p)) return p;
+  return `${state.apiBase}${p}`;
+}
 
 const VALID_TABS = new Set(["scanner", "errors", "security", "fixes", "xray", "demo", "assistant", "about", "account"]);
 const TAB_ALIASES = {
@@ -176,6 +203,12 @@ const els = {
   assistantPromptInput: document.getElementById("assistant-prompt-input"),
   assistantSendBtn: document.getElementById("assistant-send-btn"),
   assistantChips: document.querySelectorAll(".assistant-chip"),
+  apiConfigBtn: document.getElementById("api-config-btn"),
+  apiConfigDrawer: document.getElementById("api-config-drawer"),
+  apiConfigStatus: document.getElementById("api-config-status"),
+  apiBaseInput: document.getElementById("api-base-input"),
+  apiSaveBtn: document.getElementById("api-save-btn"),
+  apiResetBtn: document.getElementById("api-reset-btn"),
 };
 
 function escapeHtml(value) {
@@ -292,7 +325,7 @@ function setMode(mode) {
 
 async function loadSamples() {
   try {
-    const resp = await fetch("/api/samples");
+    const resp = await fetch(apiUrl("/api/samples"));
     if (!resp.ok) return;
     const data = await resp.json();
     const samples = data.samples || [];
@@ -1037,7 +1070,7 @@ async function runScan(targetTab = "errors", explicitTarget = null, explicitMode
   setPipelineRunning(true, null);
 
   try {
-    const resp = await fetch("/api/scan", {
+    const resp = await fetch(apiUrl("/api/scan"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1116,7 +1149,7 @@ async function runDemoComparison() {
   );
 
   try {
-    const respBefore = await fetch("/api/scan", {
+    const respBefore = await fetch(apiUrl("/api/scan"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: "local", target: beforePath, threshold_mib: 1.0 }),
@@ -1133,7 +1166,7 @@ async function runDemoComparison() {
       "Verifying post-deployment structure..."
     );
 
-    const respAfter = await fetch("/api/scan", {
+    const respAfter = await fetch(apiUrl("/api/scan"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: "local", target: afterPath, threshold_mib: 1.0 }),
@@ -1916,7 +1949,7 @@ async function refreshAssistantHistory() {
     const url = state.assistantConversationId
       ? `/api/chat/history?conversation_id=${encodeURIComponent(state.assistantConversationId)}`
       : "/api/chat/history";
-    const resp = await fetch(url);
+    const resp = await fetch(apiUrl(url));
     if (!resp.ok) return;
     const data = await resp.json();
     const sessions = data.sessions || [];
@@ -1946,7 +1979,7 @@ async function refreshAssistantHistory() {
 async function loadConversation(conversationId) {
   if (!conversationId || !els.assistantMessages) return;
   try {
-    const resp = await fetch(`/api/chat/history?conversation_id=${encodeURIComponent(conversationId)}`);
+    const resp = await fetch(apiUrl(`/api/chat/history?conversation_id=${encodeURIComponent(conversationId)}`));
     if (!resp.ok) return;
     const data = await resp.json();
     state.assistantConversationId = data.conversation_id;
@@ -1968,7 +2001,7 @@ async function loadConversation(conversationId) {
 
 async function loadAssistantCapabilities() {
   try {
-    const resp = await fetch("/api/assistant/capabilities");
+    const resp = await fetch(apiUrl("/api/assistant/capabilities"));
     if (!resp.ok) return;
     const data = await resp.json();
     state.assistantCapabilities = data;
@@ -1994,7 +2027,7 @@ async function sendAssistantRequest(endpoint, bodyPayload, userEchoText) {
   if (els.assistantSendBtn) els.assistantSendBtn.disabled = true;
 
   try {
-    const resp = await fetch(endpoint, {
+    const resp = await fetch(apiUrl(endpoint), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2158,7 +2191,7 @@ if (els.assistantAnalyzeRepoBtn) {
     const mode = target.toLowerCase().startsWith("http") ? "github" : "local";
     if (els.assistantTyping) els.assistantTyping.classList.remove("hidden");
     try {
-      const resp = await fetch("/api/project/analyze", {
+      const resp = await fetch(apiUrl("/api/project/analyze"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2204,7 +2237,7 @@ if (els.assistantClearChatBtn) {
     const url = state.assistantConversationId
       ? `/api/chat/history?conversation_id=${encodeURIComponent(state.assistantConversationId)}`
       : "/api/chat/history";
-    await fetch(url, { method: "DELETE" });
+    await fetch(apiUrl(url), { method: "DELETE" });
     state.assistantConversationId = null;
     if (els.assistantMessages) {
       els.assistantMessages.innerHTML = DEFAULT_ASSISTANT_WELCOME;
@@ -2213,7 +2246,85 @@ if (els.assistantClearChatBtn) {
   });
 }
 
+async function probeBackendConnection() {
+  if (els.apiBaseInput) els.apiBaseInput.value = state.apiBase;
+  const labelHost = state.apiBase ? state.apiBase.replace(/^https?:\/\//i, "") : "Local";
+  try {
+    const resp = await fetch(apiUrl("/api/health"));
+    if (!resp.ok) throw new Error("Unhealthy");
+    const info = await resp.json();
+    const tag = info.runtime === "render" ? "Render" : state.apiBase ? "Remote" : "Local";
+    if (els.apiConfigBtn) els.apiConfigBtn.textContent = `API: ${tag}`;
+    if (els.apiConfigStatus) {
+      els.apiConfigStatus.textContent = `Connected (${labelHost} · runtime=${info.runtime || "local"})`;
+    }
+    return true;
+  } catch {
+    if (els.apiConfigBtn) els.apiConfigBtn.textContent = "API: Offline";
+    if (els.apiConfigStatus) {
+      els.apiConfigStatus.textContent = "Backend unreachable. Paste your Render backend URL (e.g. https://your-api.onrender.com) and click Connect & Save.";
+    }
+    const isRemoteHost = !/^(127\.0\.0\.1|localhost)$/i.test(window.location.hostname || "");
+    if (isRemoteHost && els.apiConfigDrawer) {
+      els.apiConfigDrawer.classList.remove("hidden");
+    }
+    return false;
+  }
+}
+
+if (els.apiConfigBtn && els.apiConfigDrawer) {
+  els.apiConfigBtn.addEventListener("click", () => {
+    els.apiConfigDrawer.classList.toggle("hidden");
+    if (!els.apiConfigDrawer.classList.contains("hidden")) {
+      els.apiBaseInput?.focus();
+    }
+  });
+}
+
+if (els.apiSaveBtn) {
+  els.apiSaveBtn.addEventListener("click", async () => {
+    const normalized = normalizeApiBase(els.apiBaseInput?.value);
+    if (!normalized) {
+      if (els.apiConfigStatus) {
+        els.apiConfigStatus.textContent = "Enter a valid URL starting with http:// or https:// (e.g. https://synapse-repo-health-api.onrender.com).";
+      }
+      return;
+    }
+    state.apiBase = normalized;
+    try {
+      localStorage.setItem("synapse_api_base", normalized);
+    } catch {
+      // Ignore storage issues
+    }
+    const ok = await probeBackendConnection();
+    if (ok) {
+      await loadSamples();
+      await loadAssistantCapabilities();
+      await refreshAssistantHistory();
+      els.apiConfigDrawer?.classList.add("hidden");
+    }
+  });
+}
+
+if (els.apiResetBtn) {
+  els.apiResetBtn.addEventListener("click", async () => {
+    state.apiBase = normalizeApiBase(window.SYNAPSE_API_BASE || "");
+    try {
+      localStorage.removeItem("synapse_api_base");
+    } catch {
+      // Ignore storage issues
+    }
+    const ok = await probeBackendConnection();
+    if (ok) {
+      await loadSamples();
+      await loadAssistantCapabilities();
+      await refreshAssistantHistory();
+    }
+  });
+}
+
 (async function init() {
+  state.apiBase = resolveInitialApiBase();
   let savedTheme = "rose";
   try {
     savedTheme = localStorage.getItem("repohealth_theme") || "rose";
@@ -2222,6 +2333,7 @@ if (els.assistantClearChatBtn) {
   }
   applyTheme(savedTheme);
   renderAccountStatus();
+  await probeBackendConnection();
   await loadSamples();
   await loadAssistantCapabilities();
   await refreshAssistantHistory();

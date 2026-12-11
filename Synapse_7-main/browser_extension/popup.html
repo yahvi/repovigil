@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SYNAPSE Extension</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="ext-shell">
+    <header class="ext-header">
+      <div class="ext-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+            <rect x="2" y="2" width="5" height="5" rx="1.2" fill="#160914" />
+            <rect x="9" y="2" width="5" height="5" rx="1.2" fill="#160914" opacity="0.65" />
+            <rect x="2" y="9" width="5" height="5" rx="1.2" fill="#160914" opacity="0.65" />
+            <rect x="9" y="9" width="5" height="5" rx="1.2" fill="#160914" />
+          </svg>
+        </span>
+        <div>
+          <strong>SYNAPSE</strong>
+          <span class="ext-tag">PS-07 + AI</span>
+        </div>
+      </div>
+
+      <div class="ext-header-actions">
+        <span id="ext-server-status" class="status-dot offline" title="Server status">Offline</span>
+        <button id="ext-theme-btn" type="button" class="btn-ghost btn-xs" title="Switch Rose Pink / Plum Blush">Rose</button>
+        <button id="ext-settings-btn" type="button" class="btn-ghost btn-xs" title="Backend URL">⚙</button>
+        <button id="ext-open-web-btn" type="button" class="btn-accent btn-xs" title="Open Full Web Dashboard">Dashboard ↗</button>
+      </div>
+    </header>
+
+    <div id="ext-settings-bar" class="ext-settings-bar hidden">
+      <label for="ext-server-url">SYNAPSE Backend URL</label>
+      <div class="ext-row">
+        <input id="ext-server-url" type="url" value="http://127.0.0.1:8000" />
+        <button id="ext-save-url-btn" type="button" class="btn-accent btn-xs">Save</button>
+      </div>
+      <p class="ext-hint">Start the local server with <code>python web_app.py</code> before scanning or chatting.</p>
+    </div>
+
+    <div id="ext-offline-banner" class="error-banner hidden">
+      Local SYNAPSE server is unreachable. Run <code>python web_app.py</code> in your project folder, then click retry.
+      <button id="ext-retry-btn" type="button" class="btn-ghost btn-xs">Retry</button>
+    </div>
+
+    <nav class="ext-tabs" role="tablist">
+      <button type="button" class="ext-tab-btn active" data-ext-tab="scan">Repo Scanner</button>
+      <button type="button" class="ext-tab-btn" data-ext-tab="chat">AI Assistant</button>
+      <button type="button" class="ext-tab-btn" data-ext-tab="tools">Debug &amp; API</button>
+    </nav>
+
+    <!-- TAB 1: REPO SCANNER -->
+    <section id="ext-tab-scan" class="ext-panel active">
+      <div class="ext-card">
+        <div class="ext-mode-switch">
+          <button type="button" class="mode-pill active" data-scan-mode="github">GitHub URL</button>
+          <button type="button" class="mode-pill" data-scan-mode="local">Local Folder</button>
+          <span id="ext-detected-badge" class="detected-pill hidden">Detected from tab</span>
+        </div>
+
+        <form id="ext-scan-form" class="ext-stack">
+          <input id="ext-scan-target" type="text" placeholder="https://github.com/owner/repo or samples/good" required />
+          <div class="ext-row">
+            <label class="inline-label">Threshold (MiB)
+              <input id="ext-scan-threshold" type="number" min="0.1" step="0.1" value="1.0" />
+            </label>
+            <button id="ext-scan-btn" type="submit" class="btn-accent">Scan Repository →</button>
+          </div>
+        </form>
+
+        <div class="ext-chips">
+          <span class="chip-lbl">Samples:</span>
+          <button type="button" class="chip-btn" data-sample="samples/good">good</button>
+          <button type="button" class="chip-btn" data-sample="samples/bad">bad</button>
+          <button type="button" class="chip-btn" data-sample="samples/demo_before">demo_before</button>
+          <button type="button" class="chip-btn" data-sample="samples/demo_after">demo_after</button>
+        </div>
+      </div>
+
+      <div id="ext-scan-error" class="error-banner hidden"></div>
+
+      <div id="ext-scan-results" class="ext-stack hidden">
+        <div class="ext-kpis">
+          <div class="kpi-tile"><span id="ext-kpi-passed">0/6</span><small>Checks</small></div>
+          <div class="kpi-tile"><span id="ext-kpi-files">0</span><small>Files</small></div>
+          <div class="kpi-tile"><span id="ext-kpi-crit">0</span><small>Critical</small></div>
+          <div class="kpi-tile"><span id="ext-kpi-warn">0</span><small>High/Med</small></div>
+        </div>
+
+        <div class="ext-card">
+          <div class="ext-card-head">
+            <strong id="ext-repo-title">Findings</strong>
+            <button id="ext-ask-ai-repo-btn" type="button" class="btn-ghost btn-xs">Ask AI About Repo →</button>
+          </div>
+          <ul id="ext-findings-list" class="ext-findings"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: AI CODING ASSISTANT -->
+    <section id="ext-tab-chat" class="ext-panel">
+      <div class="ext-card ext-controls-grid">
+        <select id="ext-chat-mode" aria-label="Development Mode">
+          <option value="general">1. General AI Assistant</option>
+          <option value="python_dev">2. Python Developer</option>
+          <option value="java_dev">3. Java Developer</option>
+          <option value="cpp_dev">4. C/C++ Developer</option>
+          <option value="frontend_dev">5. Frontend Developer</option>
+          <option value="backend_dev">6. Backend Developer</option>
+          <option value="fullstack_dev">7. Full-Stack Developer</option>
+          <option value="api_dev">8. API Developer</option>
+          <option value="database_dev">9. Database Developer</option>
+          <option value="debugger">10. Code Debugger</option>
+          <option value="reviewer">11. Code Reviewer</option>
+          <option value="repo_health">12. Repo Health Assistant</option>
+        </select>
+
+        <select id="ext-chat-lang" aria-label="Language">
+          <option value="">Auto-detect</option>
+          <option value="Python">Python</option>
+          <option value="Java">Java</option>
+          <option value="C">C</option>
+          <option value="C++">C++</option>
+          <option value="C#">C#</option>
+          <option value="JavaScript">JavaScript</option>
+          <option value="TypeScript">TypeScript</option>
+          <option value="PHP">PHP</option>
+          <option value="Go">Go</option>
+          <option value="Rust">Rust</option>
+          <option value="Ruby">Ruby</option>
+          <option value="Kotlin">Kotlin</option>
+          <option value="Swift">Swift</option>
+          <option value="Dart">Dart</option>
+          <option value="R">R</option>
+          <option value="MATLAB">MATLAB</option>
+          <option value="SQL">SQL</option>
+          <option value="Bash">Bash</option>
+          <option value="PowerShell">PowerShell</option>
+        </select>
+      </div>
+
+      <div class="ext-row ext-chat-meta-row">
+        <span id="ext-chat-repo-pill" class="detected-pill">No repo context</span>
+        <div class="ext-row">
+          <button id="ext-grab-selection-btn" type="button" class="btn-ghost btn-xs">Grab Page Selection</button>
+          <button id="ext-clear-chat-btn" type="button" class="btn-ghost btn-xs">Clear</button>
+        </div>
+      </div>
+
+      <div class="ext-chips">
+        <button type="button" class="chip-btn ext-prompt-chip" data-prompt="Generate Python code." data-mode="python_dev">Python</button>
+        <button type="button" class="chip-btn ext-prompt-chip" data-prompt="Write Java program." data-mode="java_dev">Java</button>
+        <button type="button" class="chip-btn ext-prompt-chip" data-prompt="Build a REST API." data-mode="api_dev">REST API</button>
+        <button type="button" class="chip-btn ext-prompt-chip" data-prompt="Build a complete student management system." data-mode="fullstack_dev">Full-Stack</button>
+        <button type="button" class="chip-btn ext-prompt-chip" data-prompt="Review my repository health and .env findings." data-mode="repo_health">Review Repo</button>
+      </div>
+
+      <div id="ext-chat-stream" class="ext-chat-stream">
+        <div class="chat-bubble ai">
+          <small class="role-lbl">SYNAPSE AI</small>
+          <p>Ask any coding question, generate APIs/schemas, grab highlighted code from the page, or ask about the scanned GitHub repo.</p>
+        </div>
+      </div>
+
+      <div id="ext-chat-error" class="error-banner hidden"></div>
+
+      <form id="ext-chat-form" class="ext-composer">
+        <textarea id="ext-chat-input" rows="2" placeholder="Ask SYNAPSE AI or follow up..." required></textarea>
+        <button id="ext-chat-send" type="submit" class="btn-accent">Send</button>
+      </form>
+    </section>
+
+    <!-- TAB 3: QUICK DEBUG, REVIEW & API GENERATOR -->
+    <section id="ext-tab-tools" class="ext-panel">
+      <div class="ext-card ext-stack">
+        <div class="ext-card-head">
+          <strong>Code Inspector (Static AST &amp; Security)</strong>
+          <button id="ext-tools-grab-btn" type="button" class="btn-ghost btn-xs">Grab Selection</button>
+        </div>
+        <textarea id="ext-tools-code" rows="5" placeholder="Paste code or grab selected code from GitHub / web pages..."></textarea>
+        <div class="ext-row">
+          <button id="ext-btn-explain" type="button" class="btn-ghost btn-xs">Explain Lines</button>
+          <button id="ext-btn-debug" type="button" class="btn-accent btn-xs">Debug Code</button>
+          <button id="ext-btn-review" type="button" class="btn-ghost btn-xs">Review Security</button>
+        </div>
+      </div>
+
+      <div class="ext-card ext-stack">
+        <strong>Quick API Spec Generator</strong>
+        <div class="ext-row">
+          <select id="ext-api-framework">
+            <option value="FastAPI">Python FastAPI</option>
+            <option value="Flask">Python Flask</option>
+            <option value="Express.js">Node Express.js</option>
+            <option value="Spring Boot">Java Spring Boot</option>
+            <option value="GraphQL">GraphQL Schema</option>
+            <option value="WebSocket">WebSocket Endpoint</option>
+          </select>
+          <button id="ext-btn-gen-api" type="button" class="btn-accent btn-xs">Generate API</button>
+        </div>
+        <input id="ext-api-prompt" type="text" placeholder="e.g. Student CRUD REST API with JWT and pagination" />
+      </div>
+
+      <div id="ext-tools-output" class="ext-tools-output hidden"></div>
+    </section>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

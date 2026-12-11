@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: synapse-repo-health-api
+    runtime: python
+    rootDir: Synapse_7-main
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python web_app.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.6
+      - key: AI_PROVIDER
+        value: local
+      - key: AI_MODEL
+        value: gpt-4o-mini
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SYNAPSE_ALLOW_VERCEL_PREVIEWS
+        value: "true"
+      - key: SYNAPSE_CORS_ORIGIN
+        sync: false

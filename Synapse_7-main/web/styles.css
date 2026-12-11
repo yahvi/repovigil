@@ -2372,6 +2372,36 @@ body.account-page-active .topbar {
   align-items: end;
 }
 
+.api-config-drawer {
+  margin-top: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.api-config-card {
+  padding: 0.85rem 1.05rem;
+}
+
+.api-config-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.api-config-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 360px;
+  justify-content: flex-end;
+}
+
+.api-config-inputs input {
+  max-width: 360px;
+}
+
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
