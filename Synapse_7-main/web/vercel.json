@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "node -e \"const fs=require('fs');const u=(process.env.BACKEND_API_URL||process.env.RENDER_BACKEND_URL||process.env.SYNAPSE_API_BASE||'').trim().replace(/\\/+$/,'');fs.writeFileSync('config.js','window.SYNAPSE_API_BASE = '+JSON.stringify(u)+';\\n');console.log('SYNAPSE_API_BASE:',u||'same-origin');\"",
+  "buildCommand": "node build_config.js",
   "outputDirectory": "."
 }
