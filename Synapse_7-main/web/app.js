@@ -12,15 +12,21 @@ const state = {
   activeSeverity: "All",
   selectedFindingIndex: 0,
   samplePaths: {},
+  assistantConversationId: null,
+  assistantCapabilities: null,
+  assistantUploadedFilename: "",
+  assistantRepoContext: null,
 };
 
-const VALID_TABS = new Set(["scanner", "errors", "security", "fixes", "xray", "demo", "about", "account"]);
+const VALID_TABS = new Set(["scanner", "errors", "security", "fixes", "xray", "demo", "assistant", "about", "account"]);
 const TAB_ALIASES = {
   telemetry: "errors",
   findings: "errors",
   inspection: "xray",
+  chat: "assistant",
+  chatbot: "assistant",
 };
-const NO_SCAN_REQUIRED_TABS = new Set(["scanner", "demo", "about", "account"]);
+const NO_SCAN_REQUIRED_TABS = new Set(["scanner", "demo", "assistant", "about", "account"]);
 
 const els = {
   form: document.getElementById("scan-form"),
@@ -54,6 +60,7 @@ const els = {
     fixes: document.getElementById("view-fixes"),
     xray: document.getElementById("view-xray"),
     demo: document.getElementById("view-demo"),
+    assistant: document.getElementById("view-assistant"),
     about: document.getElementById("view-about"),
     account: document.getElementById("view-account"),
   },
@@ -140,6 +147,35 @@ const els = {
   authSwitchPrompt: document.getElementById("auth-switch-prompt"),
   authSwitchLink: document.getElementById("auth-switch-link"),
   authEyeButtons: document.querySelectorAll("[data-toggle-pass]"),
+  assistantModeSelect: document.getElementById("assistant-mode-select"),
+  assistantModeDesc: document.getElementById("assistant-mode-desc"),
+  assistantLangSelect: document.getElementById("assistant-lang-select"),
+  assistantRepoStatus: document.getElementById("assistant-repo-status"),
+  assistantRepoTarget: document.getElementById("assistant-repo-target"),
+  assistantAnalyzeRepoBtn: document.getElementById("assistant-analyze-repo-btn"),
+  assistantHistoryList: document.getElementById("assistant-history-list"),
+  assistantNewChatBtn: document.getElementById("assistant-new-chat-btn"),
+  assistantClearChatBtn: document.getElementById("assistant-clear-chat-btn"),
+  assistantProviderMeta: document.getElementById("assistant-provider-meta"),
+  assistantActiveModeBadge: document.getElementById("assistant-active-mode-badge"),
+  assistantActiveLangBadge: document.getElementById("assistant-active-lang-badge"),
+  assistantActiveRepoBadge: document.getElementById("assistant-active-repo-badge"),
+  assistantStreamToggle: document.getElementById("assistant-stream-toggle"),
+  assistantMessages: document.getElementById("assistant-messages"),
+  assistantTyping: document.getElementById("assistant-typing"),
+  assistantErrorBanner: document.getElementById("assistant-error-banner"),
+  assistantToggleCodeBtn: document.getElementById("assistant-toggle-code-btn"),
+  assistantFileInput: document.getElementById("assistant-file-input"),
+  assistantFileTag: document.getElementById("assistant-file-tag"),
+  assistantCodePanel: document.getElementById("assistant-code-panel"),
+  assistantCodeInput: document.getElementById("assistant-code-input"),
+  assistantExplainCodeBtn: document.getElementById("assistant-explain-code-btn"),
+  assistantDebugCodeBtn: document.getElementById("assistant-debug-code-btn"),
+  assistantReviewCodeBtn: document.getElementById("assistant-review-code-btn"),
+  assistantForm: document.getElementById("assistant-form"),
+  assistantPromptInput: document.getElementById("assistant-prompt-input"),
+  assistantSendBtn: document.getElementById("assistant-send-btn"),
+  assistantChips: document.querySelectorAll(".assistant-chip"),
 };
 
 function escapeHtml(value) {
@@ -971,6 +1007,7 @@ function renderReport(payload) {
   renderFindingsSection(report);
   renderDeepDiveTabs(report);
   recordScanHistory(report);
+  syncAssistantRepoBadge(report.repository);
 }
 
 function downloadFile(content, filename, mimeType) {
@@ -1615,6 +1652,567 @@ if (els.themeToggleBtn) {
   });
 }
 
+// ---------- SYNAPSE AI Coding Assistant UI ----------
+const DEFAULT_ASSISTANT_WELCOME = `
+  <div class="chat-msg chat-ai">
+    <div class="chat-msg-head">
+      <span class="chat-role-badge">SYNAPSE AI</span>
+      <span class="mono-text">Ready · Multi-Language · Full-Stack · Repository-Aware</span>
+    </div>
+    <div class="chat-msg-body">
+      <p>Ask any programming question, design a REST/GraphQL/WebSocket/gRPC API, architect a database schema, debug pasted code, or inspect your scanned repository.</p>
+      <p class="mono-text">Security rule: Untrusted code is never executed automatically and .env file contents are never accessed or leaked.</p>
+    </div>
+  </div>
+`;
+
+function syncAssistantRepoBadge(repoName) {
+  const label = repoName || (state.assistantRepoContext && state.assistantRepoContext.repository) || (state.lastPayload && state.lastPayload.report && state.lastPayload.report.repository);
+  if (els.assistantRepoStatus) {
+    els.assistantRepoStatus.textContent = label
+      ? `Synced repo context: ${label} (paths & health metadata only)`
+      : "No repository synced yet. Run a scan or analyze below.";
+  }
+  if (els.assistantActiveRepoBadge) {
+    els.assistantActiveRepoBadge.textContent = label ? `Repo: ${label}` : "No Repo Context";
+  }
+}
+
+function showAssistantError(msg) {
+  if (!els.assistantErrorBanner) return;
+  els.assistantErrorBanner.textContent = msg;
+  els.assistantErrorBanner.classList.remove("hidden");
+}
+
+function clearAssistantError() {
+  if (!els.assistantErrorBanner) return;
+  els.assistantErrorBanner.textContent = "";
+  els.assistantErrorBanner.classList.add("hidden");
+}
+
+function highlightCodeSafe(escapedCode) {
+  let out = escapedCode;
+  out = out.replace(/(#.*$|\/\/.*$)/gm, '<span class="tok-com">$1</span>');
+  out = out.replace(/(&quot;[^&]*?&quot;|&#39;[^&]*?&#39;)/g, '<span class="tok-str">$1</span>');
+  out = out.replace(
+    /\b(def|class|return|import|from|as|if|elif|else|for|while|try|except|finally|with|async|await|const|let|var|function|export|default|public|private|interface|struct|impl|fn|func|package|SELECT|CREATE|TABLE|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|DELETE|JOIN|INDEX)\b/g,
+    '<span class="tok-kw">$1</span>'
+  );
+  out = out.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+  return out;
+}
+
+function formatInlineMarkdownSafe(escapedText) {
+  return escapedText
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+}
+
+function renderMarkdownBlocksSafe(escapedChunk) {
+  const lines = escapedChunk.split(/\r?\n/);
+  const htmlParts = [];
+  let inUl = false;
+  let inOl = false;
+
+  const closeLists = () => {
+    if (inUl) {
+      htmlParts.push("</ul>");
+      inUl = false;
+    }
+    if (inOl) {
+      htmlParts.push("</ol>");
+      inOl = false;
+    }
+  };
+
+  lines.forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      closeLists();
+      return;
+    }
+    if (trimmed.startsWith("#### ")) {
+      closeLists();
+      htmlParts.push(`<h4>${formatInlineMarkdownSafe(trimmed.slice(5))}</h4>`);
+    } else if (trimmed.startsWith("### ")) {
+      closeLists();
+      htmlParts.push(`<h3>${formatInlineMarkdownSafe(trimmed.slice(4))}</h3>`);
+    } else if (trimmed.startsWith("## ")) {
+      closeLists();
+      htmlParts.push(`<h3>${formatInlineMarkdownSafe(trimmed.slice(3))}</h3>`);
+    } else if (trimmed.startsWith("&gt; ")) {
+      closeLists();
+      htmlParts.push(`<blockquote>${formatInlineMarkdownSafe(trimmed.slice(5))}</blockquote>`);
+    } else if (/^[-*]\s+/.test(trimmed)) {
+      if (inOl) {
+        htmlParts.push("</ol>");
+        inOl = false;
+      }
+      if (!inUl) {
+        htmlParts.push("<ul>");
+        inUl = true;
+      }
+      htmlParts.push(`<li>${formatInlineMarkdownSafe(trimmed.replace(/^[-*]\s+/, ""))}</li>`);
+    } else if (/^\d+\.\s+/.test(trimmed)) {
+      if (inUl) {
+        htmlParts.push("</ul>");
+        inUl = false;
+      }
+      if (!inOl) {
+        htmlParts.push("<ol>");
+        inOl = true;
+      }
+      htmlParts.push(`<li>${formatInlineMarkdownSafe(trimmed.replace(/^\d+\.\s+/, ""))}</li>`);
+    } else {
+      closeLists();
+      htmlParts.push(`<p>${formatInlineMarkdownSafe(trimmed)}</p>`);
+    }
+  });
+  closeLists();
+  return htmlParts.join("");
+}
+
+function renderMarkdownSafe(rawMarkdown, codeStore = []) {
+  const text = String(rawMarkdown || "");
+  const fenceRegex = /```([a-zA-Z0-9_+#.-]*)\n([\s\S]*?)```/g;
+  let lastIdx = 0;
+  let resultHtml = "";
+  let match;
+
+  while ((match = fenceRegex.exec(text)) !== null) {
+    const before = text.slice(lastIdx, match.index);
+    if (before) {
+      resultHtml += renderMarkdownBlocksSafe(escapeHtml(before));
+    }
+    const lang = (match[1] || "text").trim();
+    const rawCode = match[2].replace(/\n$/, "");
+    const codeIdx = codeStore.length;
+    codeStore.push(rawCode);
+    const highlighted = highlightCodeSafe(escapeHtml(rawCode));
+    resultHtml += `
+      <div class="code-block-wrap">
+        <div class="code-block-head">
+          <span class="code-lang-label">${escapeHtml(lang)}</span>
+          <button type="button" class="copy-mini-btn" data-copy-code-idx="${codeIdx}">Copy Code</button>
+        </div>
+        <pre class="code-block-pre"><code>${highlighted}</code></pre>
+      </div>
+    `;
+    lastIdx = fenceRegex.lastIndex;
+  }
+
+  const tail = text.slice(lastIdx);
+  if (tail) {
+    resultHtml += renderMarkdownBlocksSafe(escapeHtml(tail));
+  }
+  return resultHtml || "<p></p>";
+}
+
+function attachCopyHandlers(container, rawFullText, codeStore) {
+  container.querySelectorAll("[data-copy-code-idx]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const idx = Number(btn.dataset.copyCodeIdx);
+      const snippet = codeStore[idx] || "";
+      try {
+        await navigator.clipboard.writeText(snippet);
+        btn.textContent = "Copied ✓";
+        setTimeout(() => {
+          btn.textContent = "Copy Code";
+        }, 1600);
+      } catch {
+        // Ignore clipboard denial
+      }
+    });
+  });
+
+  const fullBtn = container.querySelector("[data-copy-full-msg]");
+  if (fullBtn) {
+    fullBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(rawFullText);
+        fullBtn.textContent = "Copied Response ✓";
+        setTimeout(() => {
+          fullBtn.textContent = "Copy Response";
+        }, 1600);
+      } catch {
+        // Ignore clipboard denial
+      }
+    });
+  }
+}
+
+function appendChatMessage(role, content, metaLabel = "", animateStream = false) {
+  if (!els.assistantMessages) return;
+  const card = document.createElement("div");
+  card.className = `chat-msg ${role === "user" ? "chat-user" : "chat-ai"}`;
+
+  const roleTitle = role === "user" ? "YOU" : "SYNAPSE AI";
+  const copyBtnHtml = role === "assistant"
+    ? '<button type="button" class="copy-mini-btn" data-copy-full-msg="1">Copy Response</button>'
+    : "";
+
+  card.innerHTML = `
+    <div class="chat-msg-head">
+      <span class="chat-role-badge">${roleTitle}</span>
+      <div class="chat-msg-actions">
+        ${metaLabel ? `<span class="mono-text">${escapeHtml(metaLabel)}</span>` : ""}
+        ${copyBtnHtml}
+      </div>
+    </div>
+    <div class="chat-msg-body"></div>
+  `;
+
+  els.assistantMessages.appendChild(card);
+  const bodyEl = card.querySelector(".chat-msg-body");
+
+  const finalizeRender = (textToRender) => {
+    const codeStore = [];
+    bodyEl.innerHTML = role === "user"
+      ? renderMarkdownBlocksSafe(escapeHtml(textToRender))
+      : renderMarkdownSafe(textToRender, codeStore);
+    attachCopyHandlers(card, content, codeStore);
+    els.assistantMessages.scrollTop = els.assistantMessages.scrollHeight;
+  };
+
+  if (role === "assistant" && animateStream && content.length > 40) {
+    const step = Math.max(28, Math.ceil(content.length / 18));
+    let cursor = step;
+    const tick = () => {
+      if (cursor >= content.length) {
+        finalizeRender(content);
+        return;
+      }
+      bodyEl.textContent = content.slice(0, cursor) + " ▌";
+      els.assistantMessages.scrollTop = els.assistantMessages.scrollHeight;
+      cursor += step;
+      setTimeout(tick, 22);
+    };
+    tick();
+  } else {
+    finalizeRender(content);
+  }
+}
+
+function syncModeBadges() {
+  if (!els.assistantModeSelect) return;
+  const opt = els.assistantModeSelect.options[els.assistantModeSelect.selectedIndex];
+  const modeLabel = opt ? opt.textContent.replace(/^\d+\.\s*/, "") : els.assistantModeSelect.value;
+  if (els.assistantActiveModeBadge) {
+    els.assistantActiveModeBadge.textContent = modeLabel;
+  }
+  if (state.assistantCapabilities && els.assistantModeDesc) {
+    const found = (state.assistantCapabilities.modes || []).find((m) => m.id === els.assistantModeSelect.value);
+    if (found) els.assistantModeDesc.textContent = found.description;
+  }
+  if (els.assistantActiveLangBadge && els.assistantLangSelect) {
+    els.assistantActiveLangBadge.textContent = els.assistantLangSelect.value || "Auto-detect";
+  }
+}
+
+async function refreshAssistantHistory() {
+  if (!els.assistantHistoryList) return;
+  try {
+    const url = state.assistantConversationId
+      ? `/api/chat/history?conversation_id=${encodeURIComponent(state.assistantConversationId)}`
+      : "/api/chat/history";
+    const resp = await fetch(url);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const sessions = data.sessions || [];
+    if (!sessions.length) {
+      els.assistantHistoryList.innerHTML = '<p class="assistant-helper-text">No saved conversations yet.</p>';
+      return;
+    }
+    els.assistantHistoryList.innerHTML = sessions
+      .map((s) => `
+        <button type="button" class="history-item-btn ${s.conversation_id === state.assistantConversationId ? "active" : ""}" data-conv-id="${escapeHtml(s.conversation_id)}">
+          <span>${escapeHtml(s.title || "Conversation")}</span>
+          <span class="history-item-meta">${escapeHtml(s.mode)} · ${s.message_count} msg(s)</span>
+        </button>
+      `)
+      .join("");
+
+    els.assistantHistoryList.querySelectorAll("[data-conv-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await loadConversation(btn.dataset.convId);
+      });
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function loadConversation(conversationId) {
+  if (!conversationId || !els.assistantMessages) return;
+  try {
+    const resp = await fetch(`/api/chat/history?conversation_id=${encodeURIComponent(conversationId)}`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    state.assistantConversationId = data.conversation_id;
+    els.assistantMessages.innerHTML = "";
+    const msgs = data.messages || [];
+    if (!msgs.length) {
+      els.assistantMessages.innerHTML = DEFAULT_ASSISTANT_WELCOME;
+    } else {
+      msgs.forEach((m) => {
+        const meta = m.role === "assistant" ? `${m.mode || "general"} · ${m.language || "auto"}` : "";
+        appendChatMessage(m.role, m.content, meta, false);
+      });
+    }
+    await refreshAssistantHistory();
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function loadAssistantCapabilities() {
+  try {
+    const resp = await fetch("/api/assistant/capabilities");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    state.assistantCapabilities = data;
+    if (els.assistantProviderMeta) {
+      els.assistantProviderMeta.textContent = `Provider: ${data.provider} (${data.model}) · ${data.modes.length} Modes · ${data.languages.length}+ Languages`;
+    }
+    syncModeBadges();
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function sendAssistantRequest(endpoint, bodyPayload, userEchoText) {
+  clearAssistantError();
+  if (!els.assistantPromptInput) return;
+
+  const streamOn = Boolean(els.assistantStreamToggle && els.assistantStreamToggle.checked);
+  if (userEchoText) {
+    appendChatMessage("user", userEchoText, els.assistantLangSelect?.value || "auto", false);
+  }
+
+  if (els.assistantTyping) els.assistantTyping.classList.remove("hidden");
+  if (els.assistantSendBtn) els.assistantSendBtn.disabled = true;
+
+  try {
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...bodyPayload,
+        conversation_id: state.assistantConversationId || undefined,
+        stream: streamOn,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      throw new Error(data.error || `Request failed with HTTP ${resp.status}`);
+    }
+
+    if (data.conversation_id) state.assistantConversationId = data.conversation_id;
+    if (data.language && els.assistantActiveLangBadge) {
+      els.assistantActiveLangBadge.textContent = `${data.language}${data.framework ? " · " + data.framework : ""}`;
+    }
+    if (data.has_repo_context) syncAssistantRepoBadge();
+
+    const meta = `${data.mode_label || data.mode} · ${data.language || "auto"} · ${data.provider}`;
+    appendChatMessage("assistant", data.reply || data.analysis_markdown || "", meta, streamOn);
+    await refreshAssistantHistory();
+  } catch (err) {
+    showAssistantError(err.message || "Assistant request failed.");
+  } finally {
+    if (els.assistantTyping) els.assistantTyping.classList.add("hidden");
+    if (els.assistantSendBtn) els.assistantSendBtn.disabled = false;
+  }
+}
+
+if (els.assistantModeSelect) {
+  els.assistantModeSelect.addEventListener("change", syncModeBadges);
+}
+if (els.assistantLangSelect) {
+  els.assistantLangSelect.addEventListener("change", syncModeBadges);
+}
+
+if (els.assistantToggleCodeBtn && els.assistantCodePanel) {
+  els.assistantToggleCodeBtn.addEventListener("click", () => {
+    els.assistantCodePanel.classList.toggle("hidden");
+  });
+}
+
+if (els.assistantFileInput) {
+  els.assistantFileInput.addEventListener("change", async () => {
+    clearAssistantError();
+    const file = els.assistantFileInput.files && els.assistantFileInput.files[0];
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (lower === ".env" || (lower.startsWith(".env.") && !lower.endsWith(".example"))) {
+      showAssistantError("Blocked: .env secret files cannot be uploaded into chat.");
+      els.assistantFileInput.value = "";
+      return;
+    }
+    if (file.size > 128 * 1024) {
+      showAssistantError("File exceeds 128 KiB limit for interactive code inspection.");
+      els.assistantFileInput.value = "";
+      return;
+    }
+    const content = await file.text();
+    state.assistantUploadedFilename = file.name;
+    if (els.assistantCodeInput) els.assistantCodeInput.value = content;
+    if (els.assistantCodePanel) els.assistantCodePanel.classList.remove("hidden");
+    if (els.assistantFileTag) els.assistantFileTag.textContent = `Loaded: ${file.name}`;
+  });
+}
+
+if (els.assistantForm) {
+  els.assistantForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = (els.assistantPromptInput?.value || "").trim();
+    if (!message) return;
+    const mode = els.assistantModeSelect ? els.assistantModeSelect.value : "general";
+    const language = els.assistantLangSelect && els.assistantLangSelect.value ? els.assistantLangSelect.value : null;
+    const code = els.assistantCodeInput ? els.assistantCodeInput.value : "";
+    const endpoint = mode === "api_dev" ? "/api/api-assistant/generate" : "/api/chat";
+    els.assistantPromptInput.value = "";
+    await sendAssistantRequest(
+      endpoint,
+      {
+        message,
+        prompt: message,
+        mode,
+        language,
+        code: code || undefined,
+        filename: state.assistantUploadedFilename || undefined,
+        repo_context: state.assistantRepoContext || undefined,
+        report_dict: state.lastPayload ? state.lastPayload.report : undefined,
+      },
+      message
+    );
+  });
+}
+
+if (els.assistantPromptInput) {
+  els.assistantPromptInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      els.assistantForm?.requestSubmit();
+    }
+  });
+}
+
+els.assistantChips.forEach((chip) => {
+  chip.addEventListener("click", async () => {
+    const promptText = chip.dataset.prompt || chip.textContent.trim();
+    const targetMode = chip.dataset.mode || "general";
+    const targetLang = chip.dataset.lang !== undefined ? chip.dataset.lang : "";
+    if (els.assistantModeSelect) els.assistantModeSelect.value = targetMode;
+    if (els.assistantLangSelect) els.assistantLangSelect.value = targetLang;
+    syncModeBadges();
+    if ((targetMode === "debugger" || promptText.toLowerCase().includes("explain")) && !(els.assistantCodeInput?.value.trim())) {
+      if (els.assistantCodePanel) els.assistantCodePanel.classList.remove("hidden");
+      if (els.assistantPromptInput) els.assistantPromptInput.value = promptText;
+      els.assistantCodeInput?.focus();
+      return;
+    }
+    if (els.assistantPromptInput) els.assistantPromptInput.value = promptText;
+    els.assistantForm?.requestSubmit();
+  });
+});
+
+async function runCodeAction(endpoint, echoLabel) {
+  clearAssistantError();
+  const code = els.assistantCodeInput ? els.assistantCodeInput.value : "";
+  if (!code.trim()) {
+    if (els.assistantCodePanel) els.assistantCodePanel.classList.remove("hidden");
+    showAssistantError("Paste or upload source code first before running code explanation, debugging, or review.");
+    return;
+  }
+  const language = els.assistantLangSelect && els.assistantLangSelect.value ? els.assistantLangSelect.value : null;
+  await sendAssistantRequest(
+    endpoint,
+    {
+      code,
+      language,
+      filename: state.assistantUploadedFilename || undefined,
+    },
+    echoLabel
+  );
+}
+
+if (els.assistantExplainCodeBtn) {
+  els.assistantExplainCodeBtn.addEventListener("click", () => runCodeAction("/api/code/explain", "Explain attached code line by line"));
+}
+if (els.assistantDebugCodeBtn) {
+  els.assistantDebugCodeBtn.addEventListener("click", () => runCodeAction("/api/code/debug", "Debug attached code"));
+}
+if (els.assistantReviewCodeBtn) {
+  els.assistantReviewCodeBtn.addEventListener("click", () => runCodeAction("/api/code/review", "Review attached code"));
+}
+
+if (els.assistantAnalyzeRepoBtn) {
+  els.assistantAnalyzeRepoBtn.addEventListener("click", async () => {
+    clearAssistantError();
+    const target = (els.assistantRepoTarget?.value || els.targetInput?.value || "").trim();
+    if (!target) {
+      showAssistantError("Enter a local folder path or GitHub URL to analyze.");
+      return;
+    }
+    const mode = target.toLowerCase().startsWith("http") ? "github" : "local";
+    if (els.assistantTyping) els.assistantTyping.classList.remove("hidden");
+    try {
+      const resp = await fetch("/api/project/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target,
+          mode,
+          conversation_id: state.assistantConversationId || undefined,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `Project analysis failed (${resp.status})`);
+      }
+      state.assistantConversationId = data.conversation_id;
+      state.assistantRepoContext = data.repository_context;
+      if (data.report) {
+        renderReport({ report: data.report, exports: state.lastPayload?.exports || {} });
+      }
+      syncAssistantRepoBadge(data.repository_context?.repository);
+      appendChatMessage("assistant", data.analysis_markdown || "", `Repository Context · ${data.repository_context?.repository || target}`, true);
+      await refreshAssistantHistory();
+    } catch (err) {
+      showAssistantError(err.message || "Could not analyze repository.");
+    } finally {
+      if (els.assistantTyping) els.assistantTyping.classList.add("hidden");
+    }
+  });
+}
+
+if (els.assistantNewChatBtn) {
+  els.assistantNewChatBtn.addEventListener("click", async () => {
+    state.assistantConversationId = null;
+    clearAssistantError();
+    if (els.assistantMessages) {
+      els.assistantMessages.innerHTML = DEFAULT_ASSISTANT_WELCOME;
+    }
+    await refreshAssistantHistory();
+  });
+}
+
+if (els.assistantClearChatBtn) {
+  els.assistantClearChatBtn.addEventListener("click", async () => {
+    clearAssistantError();
+    const url = state.assistantConversationId
+      ? `/api/chat/history?conversation_id=${encodeURIComponent(state.assistantConversationId)}`
+      : "/api/chat/history";
+    await fetch(url, { method: "DELETE" });
+    state.assistantConversationId = null;
+    if (els.assistantMessages) {
+      els.assistantMessages.innerHTML = DEFAULT_ASSISTANT_WELCOME;
+    }
+    await refreshAssistantHistory();
+  });
+}
+
 (async function init() {
   let savedTheme = "rose";
   try {
@@ -1625,6 +2223,8 @@ if (els.themeToggleBtn) {
   applyTheme(savedTheme);
   renderAccountStatus();
   await loadSamples();
+  await loadAssistantCapabilities();
+  await refreshAssistantHistory();
   const params = new URLSearchParams(window.location.search);
   const initialTab = params.get("tab");
   if (initialTab) {

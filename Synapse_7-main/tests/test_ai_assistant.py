@@ -118,7 +118,7 @@ class AIAssistantUnitTests(unittest.TestCase):
 
         syntax_err = "def broken(x)\n    return x\n"
         syn_res = self.assistant.debug_code(code=syntax_err, language="Python")
-        self.assertIn("Syntax Error", syn_res["reply"])
+        self.assertIn("SyntaxError", syn_res["reply"])
 
         exp = self.assistant.explain_code(code="x = 1\ny = x + 2\nprint(y)", language="Python")
         self.assertIn("Line 1:", exp["reply"])

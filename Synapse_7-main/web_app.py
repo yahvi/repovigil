@@ -10,11 +10,21 @@ import time
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 sys.dont_write_bytecode = True
 
+from ai_assistant import (
+    AIProviderError,
+    AssistantValidationError,
+    CodingAssistant,
+    MissingAPIKeyError,
+    ProviderRateLimitError,
+    ProviderTimeoutError,
+    SlidingWindowRateLimiter,
+)
 from reports import build_report_dict, to_csv, to_html, to_json, to_text
 from scanner import scan_github_repository, scan_local_repository
 from utils import GitHubApiError, ValidationError, validate_threshold_mib
@@ -22,7 +32,7 @@ from utils import GitHubApiError, ValidationError, validate_threshold_mib
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 WEB_DIR = PROJECT_ROOT / "web"
-MAX_REQUEST_BYTES = 64 * 1024
+MAX_REQUEST_BYTES = 256 * 1024
 
 _FAVICON_SVG = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
@@ -58,14 +68,95 @@ class RepoHealthHandler(BaseHTTPRequestHandler):
         # Keep console output concise and never log request bodies or tokens.
         pass
 
+    def _cors_origin(self) -> str:
+        return os.environ.get("SYNAPSE_CORS_ORIGIN", "http://127.0.0.1:8000")
+
+    def _get_assistant(self) -> CodingAssistant:
+        assistant = getattr(self.server, "assistant", None)
+        if assistant is None:
+            assistant = CodingAssistant()
+            self.server.assistant = assistant  # type: ignore[attr-defined]
+        return assistant
+
+    def _get_rate_limiter(self) -> SlidingWindowRateLimiter:
+        limiter = getattr(self.server, "rate_limiter", None)
+        if limiter is None:
+            limiter = SlidingWindowRateLimiter(max_requests=90, window_seconds=60.0)
+            self.server.rate_limiter = limiter  # type: ignore[attr-defined]
+        return limiter
+
     def _send_bytes(self, status: int, content_type: str, payload: bytes) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Access-Control-Allow-Origin", self._cors_origin())
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
         self.wfile.write(payload)
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_header("Access-Control-Allow-Origin", self._cors_origin())
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _read_json_body(self) -> dict | None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length header"})
+            return None
+
+        if length <= 0 or length > MAX_REQUEST_BYTES:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid or oversized request body"})
+            return None
+
+        raw_body = self.rfile.read(length)
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Malformed JSON request"})
+            return None
+
+        if not isinstance(payload, dict):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Request body must be a JSON object"})
+            return None
+        return payload
+
+    def _handle_assistant_call(self, fn) -> None:
+        client_ip = self.client_address[0] if self.client_address else "local"
+        if not self._get_rate_limiter().allow(client_ip):
+            self._send_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"error": "Rate limit exceeded. Please wait briefly before sending more requests."},
+            )
+            return
+        try:
+            result = fn()
+        except AssistantValidationError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        except ValidationError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        except MissingAPIKeyError as exc:
+            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
+            return
+        except ProviderTimeoutError as exc:
+            self._send_json(HTTPStatus.GATEWAY_TIMEOUT, {"error": str(exc)})
+            return
+        except ProviderRateLimitError as exc:
+            self._send_json(HTTPStatus.TOO_MANY_REQUESTS, {"error": str(exc)})
+            return
+        except (AIProviderError, GitHubApiError) as exc:
+            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+            return
+        self._send_json(HTTPStatus.OK, result)
 
     def _send_json(self, status: int, data: dict) -> None:
         body = json.dumps(data, indent=2).encode("utf-8")
@@ -105,6 +196,16 @@ class RepoHealthHandler(BaseHTTPRequestHandler):
 
         if route == "/api/health":
             self._send_json(HTTPStatus.OK, {"status": "ok"})
+            return
+
+        if route == "/api/assistant/capabilities":
+            self._send_json(HTTPStatus.OK, self._get_assistant().list_capabilities())
+            return
+
+        if route == "/api/chat/history":
+            qs = parse_qs(parsed.query)
+            conv_id = (qs.get("conversation_id") or [None])[0]
+            self._send_json(HTTPStatus.OK, self._get_assistant().conversations.get_history(conv_id))
             return
 
         if route == "/api/samples":
@@ -149,31 +250,119 @@ class RepoHealthHandler(BaseHTTPRequestHandler):
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found"})
 
-    def do_POST(self) -> None:
+    def do_DELETE(self) -> None:
         parsed = urlparse(self.path)
-        if parsed.path != "/api/scan":
+        if parsed.path != "/api/chat/history":
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found"})
             return
+        qs = parse_qs(parsed.query)
+        conv_id = (qs.get("conversation_id") or [None])[0]
+        result = self._get_assistant().conversations.clear_history(conv_id)
+        self._send_json(HTTPStatus.OK, result)
 
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length header"})
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        route = parsed.path
+        payload = self._read_json_body()
+        if payload is None:
             return
 
-        if length <= 0 or length > MAX_REQUEST_BYTES:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid or oversized request body"})
+        assistant = self._get_assistant()
+
+        if route == "/api/chat":
+            self._handle_assistant_call(
+                lambda: assistant.chat(
+                    message=str(payload.get("message", "")),
+                    conversation_id=payload.get("conversation_id"),
+                    mode=payload.get("mode"),
+                    language=payload.get("language"),
+                    code=str(payload.get("code", "") or ""),
+                    filename=payload.get("filename"),
+                    repo_context=payload.get("repo_context"),
+                    report_dict=payload.get("report_dict"),
+                    stream=bool(payload.get("stream", False)),
+                )
+            )
             return
 
-        raw_body = self.rfile.read(length)
-        try:
-            payload = json.loads(raw_body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Malformed JSON request"})
+        if route == "/api/code/generate":
+            self._handle_assistant_call(
+                lambda: assistant.generate_code(
+                    prompt=str(payload.get("prompt") or payload.get("message") or ""),
+                    language=payload.get("language"),
+                    mode=str(payload.get("mode") or "general"),
+                    conversation_id=payload.get("conversation_id"),
+                )
+            )
             return
 
-        if not isinstance(payload, dict):
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Request body must be a JSON object"})
+        if route == "/api/code/explain":
+            self._handle_assistant_call(
+                lambda: assistant.explain_code(
+                    code=str(payload.get("code", "") or ""),
+                    language=payload.get("language"),
+                    filename=payload.get("filename"),
+                    line_by_line=bool(payload.get("line_by_line", True)),
+                    conversation_id=payload.get("conversation_id"),
+                )
+            )
+            return
+
+        if route == "/api/code/debug":
+            self._handle_assistant_call(
+                lambda: assistant.debug_code(
+                    code=str(payload.get("code", "") or ""),
+                    error_message=str(payload.get("error_message", "") or ""),
+                    language=payload.get("language"),
+                    filename=payload.get("filename"),
+                    conversation_id=payload.get("conversation_id"),
+                )
+            )
+            return
+
+        if route == "/api/code/review":
+            self._handle_assistant_call(
+                lambda: assistant.review_code(
+                    code=str(payload.get("code", "") or ""),
+                    language=payload.get("language"),
+                    filename=payload.get("filename"),
+                    conversation_id=payload.get("conversation_id"),
+                )
+            )
+            return
+
+        if route == "/api/api-assistant/generate":
+            self._handle_assistant_call(
+                lambda: assistant.generate_api(
+                    prompt=str(payload.get("prompt") or payload.get("message") or ""),
+                    framework=payload.get("framework"),
+                    language=payload.get("language"),
+                    conversation_id=payload.get("conversation_id"),
+                )
+            )
+            return
+
+        if route == "/api/project/analyze":
+            def _run_project_analysis():
+                scan_mode = str(payload.get("mode", "local")).strip().lower()
+                raw_target = str(payload.get("target", "")).strip()
+                resolved = _resolve_local_target(raw_target) if scan_mode != "github" else raw_target
+                threshold = validate_threshold_mib(payload.get("threshold_mib", 1.0))
+                tok = payload.get("token")
+                return assistant.analyze_project(
+                    target=resolved,
+                    mode=scan_mode,
+                    threshold_mib=threshold,
+                    token=str(tok).strip() if tok else None,
+                    conversation_id=payload.get("conversation_id"),
+                    question=payload.get("question"),
+                )
+
+            self._handle_assistant_call(_run_project_analysis)
+            return
+
+        if route != "/api/scan":
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found"})
             return
 
         mode = str(payload.get("mode", "local")).strip().lower()

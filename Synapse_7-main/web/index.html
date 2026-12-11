@@ -40,6 +40,7 @@
         <a href="?tab=fixes" class="nav-link" data-tab-target="fixes">Fix &amp; Cleanup</a>
         <a href="?tab=xray" class="nav-link" data-tab-target="xray">Repo X-Ray</a>
         <a href="?tab=demo" class="nav-link" data-tab-target="demo">Demo &amp; Future</a>
+        <a href="?tab=assistant" class="nav-link" data-tab-target="assistant">AI Assistant</a>
         <a href="?tab=about" class="nav-link" data-tab-target="about">About</a>
       </nav>
 
@@ -652,7 +653,167 @@
       </article>
     </section>
 
-    <!-- TAB 8: LOGIN & SIGN UP (LOCAL BROWSER PROTOTYPE ACCOUNT) -->
+    <!-- TAB 8: SYNAPSE AI CODING ASSISTANT -->
+    <section id="view-assistant" class="view-panel container tab-page">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">SYNAPSE AI · MULTI-LANGUAGE FULL-STACK DEVELOPER ASSISTANT</div>
+          <h2 class="section-title">Conversational Coding, API, Database &amp; Repo Assistant</h2>
+          <p id="assistant-provider-meta" class="section-meta">Provider: local engine · Repository-aware static intelligence</p>
+        </div>
+        <div class="export-bar">
+          <button id="assistant-new-chat-btn" type="button" class="btn-lime btn-sm">+ New Conversation</button>
+          <button id="assistant-clear-chat-btn" type="button" class="btn-ghost btn-sm">Clear Chat</button>
+        </div>
+      </div>
+
+      <div class="assistant-shell">
+        <aside class="glass-card assistant-sidebar" aria-label="Assistant controls and history">
+          <div class="assistant-control-group">
+            <label class="auth-label-caps" for="assistant-mode-select">DEVELOPMENT MODE (12)</label>
+            <select id="assistant-mode-select" class="assistant-select">
+              <option value="general">1. General AI Assistant</option>
+              <option value="python_dev">2. Python Developer</option>
+              <option value="java_dev">3. Java Developer</option>
+              <option value="cpp_dev">4. C/C++ Developer</option>
+              <option value="frontend_dev">5. Frontend Developer</option>
+              <option value="backend_dev">6. Backend Developer</option>
+              <option value="fullstack_dev">7. Full-Stack Developer</option>
+              <option value="api_dev">8. API Developer</option>
+              <option value="database_dev">9. Database Developer</option>
+              <option value="debugger">10. Code Debugger</option>
+              <option value="reviewer">11. Code Reviewer</option>
+              <option value="repo_health">12. Repository Health Assistant</option>
+            </select>
+            <p id="assistant-mode-desc" class="assistant-helper-text">Full-stack Q&amp;A, algorithms, OOP, architecture, and software testing.</p>
+          </div>
+
+          <div class="assistant-control-group">
+            <label class="auth-label-caps" for="assistant-lang-select">LANGUAGE / STACK</label>
+            <select id="assistant-lang-select" class="assistant-select">
+              <option value="">Auto-detect language</option>
+              <option value="Python">Python</option>
+              <option value="Java">Java</option>
+              <option value="C">C</option>
+              <option value="C++">C++</option>
+              <option value="C#">C#</option>
+              <option value="JavaScript">JavaScript</option>
+              <option value="TypeScript">TypeScript</option>
+              <option value="PHP">PHP</option>
+              <option value="Go">Go</option>
+              <option value="Rust">Rust</option>
+              <option value="Ruby">Ruby</option>
+              <option value="Kotlin">Kotlin</option>
+              <option value="Swift">Swift</option>
+              <option value="Dart">Dart / Flutter</option>
+              <option value="R">R</option>
+              <option value="MATLAB">MATLAB</option>
+              <option value="SQL">SQL</option>
+              <option value="Bash">Bash</option>
+              <option value="PowerShell">PowerShell</option>
+            </select>
+          </div>
+
+          <div class="assistant-control-group assistant-repo-box">
+            <span class="auth-label-caps">REPOSITORY CONTEXT</span>
+            <p id="assistant-repo-status" class="assistant-helper-text">No repository synced yet. Run a scan or analyze below.</p>
+            <div class="assistant-repo-input-row">
+              <input id="assistant-repo-target" type="text" class="assistant-mini-input" placeholder="samples/demo_before or GitHub URL" autocomplete="off" />
+              <button id="assistant-analyze-repo-btn" type="button" class="btn-ghost btn-sm">Analyze</button>
+            </div>
+          </div>
+
+          <div class="assistant-control-group assistant-history-box">
+            <span class="auth-label-caps">CONVERSATION HISTORY</span>
+            <div id="assistant-history-list" class="assistant-history-list">
+              <p class="assistant-helper-text">No saved conversations yet.</p>
+            </div>
+          </div>
+        </aside>
+
+        <div class="glass-card assistant-main">
+          <div class="assistant-topbar">
+            <div class="assistant-badges">
+              <span id="assistant-active-mode-badge" class="sev-pill sev-pass">General AI Assistant</span>
+              <span id="assistant-active-lang-badge" class="cat-tag">Auto-detect</span>
+              <span id="assistant-active-repo-badge" class="cat-tag">No Repo Context</span>
+            </div>
+            <label class="assistant-stream-toggle">
+              <input id="assistant-stream-toggle" type="checkbox" checked />
+              <span>Streaming reveal</span>
+            </label>
+          </div>
+
+          <div class="assistant-prompts-bar" aria-label="Suggested prompts">
+            <button type="button" class="chip-btn assistant-chip" data-prompt="Generate Python code." data-mode="python_dev" data-lang="Python">Generate Python code.</button>
+            <button type="button" class="chip-btn assistant-chip" data-prompt="Write Java program." data-mode="java_dev" data-lang="Java">Write Java program.</button>
+            <button type="button" class="chip-btn assistant-chip" data-prompt="Build a REST API." data-mode="api_dev" data-lang="Python">Build a REST API.</button>
+            <button type="button" class="chip-btn assistant-chip" data-prompt="Debug my code." data-mode="debugger" data-lang="">Debug my code.</button>
+            <button type="button" class="chip-btn assistant-chip" data-prompt="Create a React application." data-mode="frontend_dev" data-lang="JavaScript">Create a React application.</button>
+            <button type="button" class="chip-btn assistant-chip" data-prompt="Explain this code line by line." data-mode="general" data-lang="">Explain this code.</button>
+            <button type="button" class="chip-btn assistant-chip" data-prompt="Design a database schema with PostgreSQL and ER relationships." data-mode="database_dev" data-lang="SQL">Design a database.</button>
+            <button type="button" class="chip-btn assistant-chip" data-prompt="Build a complete student management system." data-mode="fullstack_dev" data-lang="Python">Build a full-stack project.</button>
+            <button type="button" class="chip-btn assistant-chip" data-prompt="Review my repository health, structure, tests, and .env path findings." data-mode="repo_health" data-lang="">Review my repository.</button>
+          </div>
+
+          <div id="assistant-messages" class="assistant-messages" aria-live="polite">
+            <div class="chat-msg chat-ai">
+              <div class="chat-msg-head">
+                <span class="chat-role-badge">SYNAPSE AI</span>
+                <span class="mono-text">Ready · Multi-Language · Full-Stack · Repository-Aware</span>
+              </div>
+              <div class="chat-msg-body">
+                <p>Ask any programming question, design a REST/GraphQL/WebSocket/gRPC API, architect a database schema, debug pasted code, or inspect your scanned repository.</p>
+                <p class="mono-text">Security rule: Untrusted code is never executed automatically and .env file contents are never accessed or leaked.</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="assistant-typing" class="assistant-typing hidden" aria-live="polite">
+            <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>SYNAPSE AI is analyzing and composing response...</span>
+          </div>
+
+          <div id="assistant-error-banner" class="error-banner hidden" role="alert"></div>
+
+          <div class="assistant-code-drawer">
+            <div class="assistant-drawer-head">
+              <button id="assistant-toggle-code-btn" type="button" class="btn-ghost btn-sm">Attach Code / Upload Source File ▾</button>
+              <div class="assistant-code-tools">
+                <label class="btn-ghost btn-sm assistant-upload-label" for="assistant-file-input">Upload File
+                  <input id="assistant-file-input" type="file" class="hidden" accept=".py,.js,.jsx,.ts,.tsx,.java,.c,.cpp,.cc,.h,.hpp,.cs,.go,.rs,.rb,.php,.kt,.swift,.dart,.r,.m,.sql,.sh,.ps1,.html,.css,.json,.yaml,.yml,.md,.txt" />
+                </label>
+                <span id="assistant-file-tag" class="mono-text"></span>
+              </div>
+            </div>
+            <div id="assistant-code-panel" class="assistant-code-panel hidden">
+              <textarea id="assistant-code-input" class="assistant-code-textarea" rows="5" placeholder="Paste source code here to explain line-by-line, debug syntax/logic errors, or perform a security/quality review..."></textarea>
+              <div class="assistant-code-actions">
+                <button id="assistant-explain-code-btn" type="button" class="btn-ghost btn-sm">Explain Line-by-Line</button>
+                <button id="assistant-debug-code-btn" type="button" class="btn-ghost btn-sm">Debug Code</button>
+                <button id="assistant-review-code-btn" type="button" class="btn-ghost btn-sm">Review Code</button>
+              </div>
+            </div>
+          </div>
+
+          <form id="assistant-form" class="assistant-composer">
+            <textarea
+              id="assistant-prompt-input"
+              class="assistant-prompt-textarea"
+              rows="2"
+              placeholder="Ask SYNAPSE AI (e.g., 'Build a complete student management system' or follow up with 'Explain line by line')..."
+              required
+            ></textarea>
+            <button id="assistant-send-btn" type="submit" class="btn-lime">
+              <span class="btn-label">Send</span>
+              <span class="btn-arrow">→</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 9: LOGIN & SIGN UP (LOCAL BROWSER PROTOTYPE ACCOUNT) -->
     <section id="view-account" class="view-panel container tab-page account-only-page">
       <div class="account-center-wrap">
         <article class="glass-card account-sheer-card">

@@ -1,3 +1,5 @@
 streamlit>=1.32.0
 pandas>=2.0.0
 requests>=2.31.0
+# Optional external LLM provider (not required for default AI_PROVIDER=local):
+# openai>=1.0.0
